@@ -92,7 +92,7 @@ export default function ToyDetailPage() {
         <tbody>
           {toy.parts.map((part) => (
             <tr key={part.part_id}>
-              <td>{part.part_id}</td>
+              <td className="code">{part.part_id}</td>
               <td>{part.name}</td>
               <td className="num">{part.quantity}</td>
               <td>

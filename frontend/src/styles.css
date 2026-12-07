@@ -88,6 +88,11 @@ h3 {
   margin-top: 2rem;
 }
 
+/* IDs like PRT-0006 must not break at the hyphen. */
+td.code {
+  white-space: nowrap;
+}
+
 /* One line per source; a dual-sourced part shows two. */
 ul.sources {
   list-style: none;
