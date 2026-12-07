@@ -7,10 +7,11 @@ Any row that breaks a rule raises SeedError naming the file, line and rule.
 import csv
 import re
 import sys
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Connection, Engine, func, inspect, select
 from sqlalchemy.orm import Session
 
 from app.auth import hash_password
@@ -23,6 +24,7 @@ from app.models import (
     Part,
     PartSource,
     Supplier,
+    SupplierFlag,
     Toy,
     User,
 )
@@ -297,15 +299,32 @@ TABLES = [
     "part_source",
     "toy",
     "bom_line",
+    "supplier_flag",
 ]
 
 
-def seed(data_dir: Path, engine: Engine) -> dict[str, int]:
-    """Drop, recreate and load all tables in one transaction; return row counts.
+@dataclass(frozen=True)
+class SeedReport:
+    counts: dict[str, int]  # Rows per table after the seed.
+    removed_flags: int  # Flags dropped with the old tables: a reseed resets them.
 
-    On a SeedError the transaction rolls back and the database is unchanged.
+
+def count_flags(connection: Connection) -> int:
+    """Flags in the database, 0 before the table exists (first seed)."""
+    if not inspect(connection).has_table(SupplierFlag.__tablename__):
+        return 0
+    return connection.scalar(select(func.count()).select_from(SupplierFlag))
+
+
+def seed(data_dir: Path, engine: Engine) -> SeedReport:
+    """Drop, recreate and load all tables in one transaction; report row counts.
+
+    Flags are dropped with the rest (specs/2026-12-07-flag-supplier), and the
+    report says how many. On a SeedError the transaction rolls back and the
+    database is unchanged, flags included.
     """
     with engine.begin() as connection:
+        removed_flags = count_flags(connection)
         Base.metadata.drop_all(connection)
         Base.metadata.create_all(connection)
         with Session(bind=connection) as session:
@@ -318,21 +337,23 @@ def seed(data_dir: Path, engine: Engine) -> dict[str, int]:
             load_bom(session, data_dir, toys_by_code, part_ids)
             session.flush()
         tables = Base.metadata.tables
-        return {
+        counts = {
             name: connection.scalar(select(func.count()).select_from(tables[name]))
             for name in TABLES
         }
+        return SeedReport(counts=counts, removed_flags=removed_flags)
 
 
 def main() -> int:
     try:
-        counts = seed(settings.data_dir, engine)
+        report = seed(settings.data_dir, engine)
     except SeedError as error:
         print(f"Import failed, nothing was written: {error}", file=sys.stderr)
         return 1
     print(f"Seeded {settings.database_url} from {settings.data_dir}")
-    for table, count in counts.items():
-        print(f"  {table:<12} {count:>6}")
+    print(f"  Removed {report.removed_flags} flags (a reseed resets all flags)")
+    for table, count in report.counts.items():
+        print(f"  {table:<13} {count:>6}")
     return 0
 
 

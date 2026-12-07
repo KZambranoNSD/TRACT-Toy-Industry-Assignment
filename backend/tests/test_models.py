@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
@@ -11,6 +13,7 @@ from app.models import (
     Part,
     PartSource,
     Supplier,
+    SupplierFlag,
     Toy,
     User,
 )
@@ -50,6 +53,7 @@ def test_create_all_creates_all_tables(engine):
         "toy",
         "bom_line",
         "user",
+        "supplier_flag",
     }
 
 
@@ -133,5 +137,44 @@ def test_duplicate_user_email_rejected(engine):
 def test_user_without_known_finisher_rejected(engine):
     with Session(engine) as session:
         session.add(make_user(finisher_id="FIN-999"))
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+
+def make_flag(**overrides) -> SupplierFlag:
+    fields = dict(
+        finisher_id="FIN-001",
+        supplier_id="SUP-001",
+        flagged_at=datetime.now(UTC),
+        flagged_by="fin-001@tract.local",
+        note=None,
+    )
+    return SupplierFlag(**(fields | overrides))
+
+
+def add_finisher_and_supplier(session: Session) -> None:
+    add_finisher(session)
+    session.add(Supplier(supplier_id="SUP-001", name="Orient", hq_country="Poland"))
+
+
+def test_flag_with_note_stored(engine):
+    with Session(engine) as session:
+        add_finisher_and_supplier(session)
+        session.add(make_flag(note="x" * 500))
+        session.commit()
+
+
+def test_duplicate_flag_for_one_finisher_rejected(engine):
+    with Session(engine) as session:
+        add_finisher_and_supplier(session)
+        session.add_all([make_flag(), make_flag(note="again")])
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+
+def test_note_over_500_characters_rejected(engine):
+    with Session(engine) as session:
+        add_finisher_and_supplier(session)
+        session.add(make_flag(note="x" * 501))
         with pytest.raises(IntegrityError):
             session.commit()
