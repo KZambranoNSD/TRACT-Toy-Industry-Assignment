@@ -14,6 +14,26 @@ export type Toy = {
   units_per_year: number
 }
 
+export type ToySource = {
+  unit_cost_cents: number
+  factory: {
+    factory_id: string
+    name: string
+    city: string | null // Missing in the source data for some factories.
+    country: string
+  }
+  supplier: { supplier_id: string; name: string; hq_country: string }
+}
+
+export type ToyPart = {
+  part_id: string
+  name: string
+  quantity: number
+  sources: ToySource[] // Two for a dual-sourced part.
+}
+
+export type ToyDetail = Toy & { parts: ToyPart[] }
+
 export type Supplier = {
   supplier_id: string
   name: string
@@ -88,6 +108,10 @@ export function getMe(): Promise<Me> {
 
 export function getToys(): Promise<Toy[]> {
   return request('/toys')
+}
+
+export function getToy(id: string): Promise<ToyDetail> {
+  return request(`/toys/${encodeURIComponent(id)}`)
 }
 
 export function getSuppliers(all: boolean): Promise<Supplier[]> {

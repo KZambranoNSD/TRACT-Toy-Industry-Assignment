@@ -4,6 +4,7 @@ import RequireAuth from './auth/RequireAuth'
 import Layout from './components/Layout'
 import LoginPage from './pages/LoginPage'
 import SuppliersPage from './pages/SuppliersPage'
+import ToyDetailPage from './pages/ToyDetailPage'
 import ToysPage from './pages/ToysPage'
 
 export default function App() {
@@ -14,6 +15,7 @@ export default function App() {
         <Route element={<RequireAuth />}>
           <Route element={<Layout />}>
             <Route path="/toys" element={<ToysPage />} />
+            <Route path="/toys/:id" element={<ToyDetailPage />} />
             <Route path="/suppliers" element={<SuppliersPage />} />
           </Route>
         </Route>
