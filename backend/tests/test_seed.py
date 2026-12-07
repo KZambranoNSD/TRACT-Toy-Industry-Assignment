@@ -22,6 +22,7 @@ FIXTURE_COUNTS = {
     "toy": 3,
     "bom_line": 7,
     "supplier_flag": 0,
+    "toy_status": 0,
 }
 
 # From specs/2026-12-07-data-discovery/schema.md.
@@ -35,6 +36,7 @@ REAL_COUNTS = {
     "toy": 305,
     "bom_line": 10648,
     "supplier_flag": 0,
+    "toy_status": 0,
 }
 
 
@@ -71,8 +73,9 @@ def test_main_prints_report(engine, valid_dir, monkeypatch, capsys):
     assert app.seed.main() == 0
     lines = capsys.readouterr().out.splitlines()
     assert "Removed 0 flags (a reseed resets all flags)" in lines[1]
-    assert lines[-2].split() == ["bom_line", "7"]
-    assert lines[-1].split() == ["supplier_flag", "0"]
+    assert lines[-3].split() == ["bom_line", "7"]
+    assert lines[-2].split() == ["supplier_flag", "0"]
+    assert lines[-1].split() == ["toy_status", "0"]
 
 
 def test_main_reports_failure(engine, broken_copy, monkeypatch, capsys):
