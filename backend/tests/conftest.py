@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db import Base, get_session, make_engine
 from app.main import app
 from app.seed import seed
@@ -72,3 +73,21 @@ def client(seeded_engine):
     app.dependency_overrides[get_session] = get_test_session
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def finisher_headers(client) -> dict[str, dict[str, str]]:
+    """Bearer headers per Finisher, for the isolation test every endpoint needs."""
+    headers = {}
+    for finisher_id in ("FIN-001", "FIN-002"):
+        response = client.post(
+            "/auth/login",
+            json={
+                "email": f"{finisher_id.lower()}@tract.local",
+                "password": settings.seed_password,
+            },
+        )
+        headers[finisher_id] = {
+            "Authorization": f"Bearer {response.json()['access_token']}"
+        }
+    return headers

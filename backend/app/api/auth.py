@@ -4,7 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.auth import authenticate, create_access_token, get_current_user
+from app.auth import (
+    CurrentFinisherId,
+    authenticate,
+    create_access_token,
+    get_current_user,
+)
 from app.db import get_session
 from app.models import User
 
@@ -42,5 +47,8 @@ class MeResponse(BaseModel):
 
 
 @router.get("/me")
-def me(user: Annotated[User, Depends(get_current_user)]) -> MeResponse:
-    return MeResponse(email=user.email, finisher_id=user.finisher_id)
+def me(
+    user: Annotated[User, Depends(get_current_user)],
+    finisher_id: CurrentFinisherId,
+) -> MeResponse:
+    return MeResponse(email=user.email, finisher_id=finisher_id)

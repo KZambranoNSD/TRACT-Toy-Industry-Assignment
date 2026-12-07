@@ -19,8 +19,8 @@ def test_loads_reference_rows(session, valid_dir):
         "FIN-001",
         "FIN-002",
     ]
-    assert len(session.scalars(select(Supplier)).all()) == 3
-    assert len(session.scalars(select(Factory)).all()) == 4
+    assert len(session.scalars(select(Supplier)).all()) == 4
+    assert len(session.scalars(select(Factory)).all()) == 5
 
 
 def test_factory_name_keeps_utf8_em_dash(session, valid_dir):

@@ -25,9 +25,10 @@ def test_counts(session, valid_dir):
         "PRT-0001",
         "PRT-0002",
         "PRT-0003",
+        "PRT-0004",  # Isolation: only in FIN-002's TOY-0002.
     }
-    assert session.scalar(select(func.count()).select_from(Part)) == 3
-    assert session.scalar(select(func.count()).select_from(PartSource)) == 4
+    assert session.scalar(select(func.count()).select_from(Part)) == 4
+    assert session.scalar(select(func.count()).select_from(PartSource)) == 5
 
 
 def test_dual_sourced_part_has_one_part_and_two_sources(session, valid_dir):  # Q2

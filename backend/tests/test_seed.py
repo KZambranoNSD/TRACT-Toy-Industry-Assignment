@@ -14,12 +14,12 @@ REAL_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 FIXTURE_COUNTS = {
     "finisher": 2,
     "user": 2,
-    "supplier": 3,
-    "factory": 4,
-    "part": 3,
-    "part_source": 4,
+    "supplier": 4,
+    "factory": 5,
+    "part": 4,
+    "part_source": 5,
     "toy": 3,
-    "bom_line": 6,
+    "bom_line": 7,
 }
 
 # From specs/2026-12-07-data-discovery/schema.md.
@@ -68,7 +68,7 @@ def test_main_prints_report(engine, valid_dir, monkeypatch, capsys):
     assert app.seed.main() == 0
     out = capsys.readouterr().out
     assert "bom_line" in out
-    assert "6" in out.splitlines()[-1]
+    assert "7" in out.splitlines()[-1]
 
 
 def test_main_reports_failure(engine, broken_copy, monkeypatch, capsys):
