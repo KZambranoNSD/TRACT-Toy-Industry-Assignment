@@ -227,3 +227,12 @@ __marimo__/
 
 # Project data
 data/
+
+# Node / frontend
+node_modules/
+frontend/dist/
+
+# SQLite databases
+*.db
+*.sqlite
+*.sqlite3

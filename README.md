@@ -87,7 +87,42 @@ We're free to transform, normalize, or restructure this data however we see fit,
 
 ## Getting Started
 
-_TBD: setup, seeding and run instructions will be added as the application is built._
+> Work in progress: only the scaffold exists so far. Seeding and a full setup walkthrough arrive in roadmap phase 12.
+
+### Prerequisites
+
+- [uv](https://docs.astral.sh/uv/) (manages Python 3.12+ and backend dependencies)
+- Node 22 (the version in `frontend/.nvmrc`; with nvm, run `nvm use` inside `frontend/`)
+
+### Run the backend
+
+```bash
+cd backend
+uv sync
+uv run uvicorn app.main:app --reload
+```
+
+The API runs at http://localhost:8000. Check http://localhost:8000/health, and see the API docs at http://localhost:8000/docs.
+
+The allowed frontend origin defaults to `http://localhost:5173`; override it with the `TRACT_CORS_ORIGIN` environment variable.
+
+### Run the frontend
+
+```bash
+cd frontend
+nvm use
+npm install
+npm run dev
+```
+
+The app runs at http://localhost:5173 and shows the backend health status. To point it at a different API, copy `.env.example` to `.env` and set `VITE_API_URL`.
+
+### Tests and checks
+
+```bash
+cd backend && uv run pytest && uv run ruff check . && uv run ruff format --check .
+cd frontend && npm test -- --run && npm run lint && npm run format:check
+```
 
 ## Architecture and Decisions
 
