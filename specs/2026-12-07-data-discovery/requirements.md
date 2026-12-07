@@ -39,7 +39,7 @@ Inspect the six source CSVs in `data/`, document their quirks, and define the no
 
 - Phase 1 (scaffold) is merged to `main`; the backend and frontend skeletons exist. No database or models yet.
 - `data/` is gitignored, so source files are available locally but not in the repo. Docs may quote small samples only.
-- Row counts seen at first glance (lines including header): `bill_of_materials` 10464, `parts` 423, `factories` 232, `toys` 306, `suppliers` 51, `finishers` 9. Treat these as unverified until inspected.
+- Row counts seen at first glance (lines including header): `bill_of_materials` 10464, `parts` 423, `factories` 232, `toys` 306, `suppliers` 51, `finishers` 9. Verified counts (excluding header) are in `data-quirks.md`; `factories.csv` has no trailing newline, so `wc -l` undercounts it by one (232 lines, 232 data rows).
 - Relationships implied by headers: toy belongs to finisher; bill of materials links toy to part with a quantity; part has a supplier and a factory; factory belongs to a supplier.
 - Mission principles that apply: "Messy data is normalized on import", "Isolation is enforced by the API" (the schema must make `finisher_id` scoping possible for every toy-derived query), "Deliberate small scope", "Defensible choices".
 - Tech stack: SQLite via SQLAlchemy 2.x, tables created on seed with no migrations, so the schema doc is the source of truth for Phase 3 models.
