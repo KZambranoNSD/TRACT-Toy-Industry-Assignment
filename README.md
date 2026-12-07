@@ -40,9 +40,9 @@ Our company, **FairToy**, is building a SaaS platform for Finishers to input the
 
 Build a working application that lets a Finisher understand and act on child labor exposure across their product line. At minimum, a Finisher should be able to:
 
-- [ ] See their toys and the relation between toys, parts, and suppliers
-- [ ] Flag a supplier as using child labor
-- [ ] See which toys are affected, traceable from the toy back through the parts to the flagged supplier
+- [x] See their toys and the relation between toys, parts, and suppliers
+- [x] Flag a supplier as using child labor
+- [x] See which toys are affected, traceable from the toy back through the parts to the flagged supplier
 
 Beyond the minimum, you may build additional functionality that might be useful to a Finisher.
 
@@ -130,7 +130,11 @@ curl -s -X PUT localhost:8000/suppliers/SUP-004/flag -H "Authorization: Bearer $
   -H 'Content-Type: application/json' -d '{"note":"Audit found minors"}'
 ```
 
-`PUT /suppliers/{id}/flag` answers 404 for a supplier outside your toys' chain, the same as for an unknown one.
+`PUT /suppliers/{id}/flag` answers 404 for a supplier outside your toys' chain, the same as for an unknown one. `GET /affected-toys` then lists your toys that reach a flagged supplier, each with every path (part, factory, supplier):
+
+```bash
+curl -s localhost:8000/affected-toys -H "Authorization: Bearer $TOKEN"
+```
 
 Tokens are signed JWTs (HS256) valid for 60 minutes. Anywhere other than your own machine, set these before seeding and starting the API:
 
@@ -160,7 +164,8 @@ The app runs at http://localhost:5173. To point it at a different API, copy `.en
 3. Click a toy's name for its **detail page**: every part with its quantity, where each part is made (factory, city, country) and for which supplier. A part made by two suppliers shows both. Below that, the suppliers this toy depends on, with how many of its parts each one supplies. Another Finisher's toy shows "Toy not found", even by direct URL.
 4. **Suppliers** lists the suppliers that make parts for your toys. Check **Show all suppliers** to see every supplier; those not used in your toys are marked "Not in your toys".
 5. **Flag a supplier** found to use child labor: on **Suppliers**, click **Flag** on its row, add an optional note (up to 500 characters) and click **Confirm**. The row then shows "Flagged" with the date, who flagged it and the note, and the toy detail pages mark that supplier "Flagged" too. Flags belong to your Finisher: another Finisher using the same supplier does not see your flag and can flag it separately. You can only flag suppliers used in your toys, so suppliers marked "Not in your toys" have no Flag button. Flagging again keeps the first flag; unflagging comes in a later phase. A reseed removes all flags.
-6. **Log out** in the header ends the session. The login is kept for the browser tab (`sessionStorage`): it survives a refresh and ends when the tab closes. When the token expires (after 60 minutes), the next request sends you back to the login page.
+6. **Affected toys** (in the header, or click a "Flagged" badge on Suppliers) lists your toys that use a part made for a supplier you flagged. Each toy shows every path back to that supplier: the part and how many go into the toy, the factory that makes it (city, country), and the flagged supplier. Click a toy's name for its full detail page. A part made for two suppliers counts as affected if either of them is flagged, because the data does not say which supplier made which units; the path then names the other supplier, e.g. "Also made for Keyuan Works (not flagged)". Only your own Finisher's flags and toys appear, and the page updates as soon as you flag a supplier.
+7. **Log out** in the header ends the session. The login is kept for the browser tab (`sessionStorage`): it survives a refresh and ends when the tab closes. When the token expires (after 60 minutes), the next request sends you back to the login page.
 
 ### Tests and checks
 
