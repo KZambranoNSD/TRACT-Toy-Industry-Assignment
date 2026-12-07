@@ -9,7 +9,8 @@ app = FastAPI(title="TRACT")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.cors_origin],
-    allow_methods=["GET", "POST"],  # POST for /auth/login.
+    # POST for /auth/login, PUT for /suppliers/{id}/flag.
+    allow_methods=["GET", "POST", "PUT"],
     allow_headers=["Authorization", "Content-Type"],
 )
 

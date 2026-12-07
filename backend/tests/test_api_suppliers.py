@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models import SupplierFlag, Toy
 
 
@@ -198,3 +199,20 @@ def test_note_over_500_characters_is_rejected(client, finisher_headers, seeded_e
     assert put_flag(client, headers, "SUP-001", note="x" * 501).status_code == 422
     assert flag_count(seeded_engine) == 0
     assert put_flag(client, headers, "SUP-001", note="x" * 500).status_code == 200
+
+
+def test_cors_preflight_allows_flag_put(client):
+    # The browser sends PUT cross-origin only after this preflight succeeds;
+    # the frontend tests fake fetch, so only this catches a missing method.
+    response = client.options(
+        "/suppliers/SUP-001/flag",
+        headers={
+            "Origin": settings.cors_origin,
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "Authorization, Content-Type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert "PUT" in response.headers["access-control-allow-methods"]
+    assert response.headers["access-control-allow-origin"] == settings.cors_origin
