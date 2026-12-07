@@ -13,6 +13,8 @@
 | Q7 same name, supplier and factory, different part | `PRT-0001` and `PRT-0003` |
 | Q8 money without trailing zero | `4.4`, `39.5` |
 
-Expected counts after seeding: finisher 2, supplier 3, factory 4, part 3, part_source 4, toy 3, bom_line 6 (TOY-0001's two lines copied to both of its records, plus TOY-0002's two).
+For isolation tests (`specs/2026-12-07-isolation/`), `SUP-004` (factory `FAC-0005`, part `PRT-0004`) is used only by FIN-002's `TOY-0002`, so FIN-002 reaches a supplier FIN-001 does not. SUP-001 and SUP-002 are in both Finishers' chains; SUP-003 is in neither.
+
+Expected counts after seeding: finisher 2, user 2, supplier 4, factory 5, part 4, part_source 5, toy 3, bom_line 7 (TOY-0001's two lines copied to both of its records, plus TOY-0002's three).
 
 Failure cases are built in the tests by copying `valid/` and breaking one value.

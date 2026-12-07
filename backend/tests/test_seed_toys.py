@@ -30,7 +30,7 @@ def parts_list(toy: Toy) -> list[tuple[str, int]]:
 def test_counts(session, valid_dir):
     load_all(session, valid_dir)
     assert session.scalar(select(func.count()).select_from(Toy)) == 3
-    assert session.scalar(select(func.count()).select_from(BomLine)) == 6
+    assert session.scalar(select(func.count()).select_from(BomLine)) == 7
 
 
 def test_toy_under_two_finishers_has_two_records(session, valid_dir):  # Q1
