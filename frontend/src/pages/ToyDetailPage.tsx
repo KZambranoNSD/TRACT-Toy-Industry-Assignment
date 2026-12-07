@@ -3,11 +3,16 @@ import { Link, useParams } from 'react-router-dom'
 import { ApiError, getToy, type ToyPart, type ToySource } from '../api/client'
 import { formatCents, formatCount } from '../format'
 
-type SupplierSummary = {
-  supplier_id: string
-  name: string
-  hq_country: string
-  parts: number
+type SupplierSummary = ToySource['supplier'] & { parts: number }
+
+/** Marks a supplier your Finisher flagged; the Suppliers page has the details. */
+function FlaggedBadge() {
+  return (
+    <>
+      {' '}
+      <span className="flag-badge">Flagged</span>
+    </>
+  )
 }
 
 /** Distinct suppliers across all sources, with how many parts each supplies. */
@@ -100,6 +105,7 @@ export default function ToyDetailPage() {
                   {part.sources.map((source) => (
                     <li key={source.factory.factory_id}>
                       {sourceLabel(source)}
+                      {source.supplier.flag && <FlaggedBadge />}
                     </li>
                   ))}
                 </ul>
@@ -128,6 +134,7 @@ export default function ToyDetailPage() {
             <tr key={supplier.supplier_id}>
               <td>
                 {supplier.name} ({supplier.supplier_id})
+                {supplier.flag && <FlaggedBadge />}
               </td>
               <td>{supplier.hq_country}</td>
               <td className="num">{supplier.parts}</td>

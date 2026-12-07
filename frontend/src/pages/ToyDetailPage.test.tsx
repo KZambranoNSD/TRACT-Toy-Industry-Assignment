@@ -151,3 +151,43 @@ test('the back link returns to the toy list', async () => {
     await screen.findByRole('heading', { name: 'Toys' }),
   ).toBeInTheDocument()
 })
+
+test('a flagged supplier is marked in its source lines and the summary', async () => {
+  const flag = {
+    flagged_at: '2026-12-07T12:00:00Z',
+    flagged_by: 'fin-001@tract.local',
+    note: null,
+  }
+  const flagged: ToyDetail = {
+    ...TOY,
+    parts: TOY.parts.map((part) => ({
+      ...part,
+      sources: part.sources.map((source) =>
+        source.supplier.supplier_id === 'SUP-002'
+          ? { ...source, supplier: { ...KEYUAN, flag } }
+          : source,
+      ),
+    })),
+  }
+  stubApi({
+    'GET /auth/me': () => json(ME),
+    'GET /toys/1': () => json(flagged),
+  })
+  renderApp('/toys/1')
+
+  const parts = await screen.findByRole('table', { name: '2 parts' })
+  expect(
+    within(parts)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual([
+    'FAC-0001 Orient — Rayong Plant (Rayong, Thailand) → Orient Components',
+    'FAC-0002 Orient — Rayong Plant (Rayong, Thailand) → Orient Components',
+    'FAC-0003 Keyuan — Noida Plant (India) → Keyuan Works Flagged',
+  ])
+  const summary = screen.getByRole('table', { name: '2 suppliers' })
+  expect(rows(summary).map((row) => row.textContent)).toEqual([
+    'Keyuan Works (SUP-002) FlaggedIndia1',
+    'Orient Components (SUP-001)Poland2',
+  ])
+})
