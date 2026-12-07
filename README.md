@@ -1,2 +1,94 @@
-# TRACT-Toy-Industry-Assignment
-Working slice of a toy-industry supply chain platform: modelling retailers, finishers, suppliers and basic-materials companies. Spec-driven take-home for TRACT.
+# FairToy – Child Labor Exposure Tracker
+
+> **TRACT-Toy-Industry-Assignment**: a working slice of a toy-industry supply chain platform, modelling retailers, finishers, suppliers and basic-materials companies. Spec-driven take-home for TRACT.
+
+## Table of Contents
+
+- [Overview](#overview)
+- [The Industry](#the-industry)
+- [The Company](#the-company)
+- [The Task](#the-task)
+- [Authentication](#authentication)
+- [Out of Scope](#out-of-scope)
+- [Technology](#technology)
+- [The Data](#the-data)
+- [Getting Started](#getting-started)
+- [Architecture and Decisions](#architecture-and-decisions)
+
+## Overview
+
+In this assignment we will build a working slice of a real product.
+
+## The Industry
+
+The toy industry has four types of companies:
+
+| Company type | Role |
+| --- | --- |
+| **Retailers** | Sell toys to the public |
+| **Finishers** | Build packaged, finished toys for retailers |
+| **Suppliers** | Contract manufacturers that produce toy parts across multiple factories |
+| **Basic Materials** | Extract and sell raw materials to suppliers |
+
+> Retailers won't sell toys produced using child labor. If a Finisher's supplier is found to use child labor, the Finisher halts all orders from that supplier until the affected toys are recalled.
+
+## The Company
+
+Our company, **FairToy**, is building a SaaS platform for Finishers to input their suppliers, parts, and toys, flag a supplier for child labor, and see which toys are affected.
+
+## The Task
+
+Build a working application that lets a Finisher understand and act on child labor exposure across their product line. At minimum, a Finisher should be able to:
+
+- [ ] See their toys and the relation between toys, parts, and suppliers
+- [ ] Flag a supplier as using child labor
+- [ ] See which toys are affected, traceable from the toy back through the parts to the flagged supplier
+
+Beyond the minimum, you may build additional functionality that might be useful to a Finisher.
+
+## Authentication
+
+A user belongs to one Finisher and must only see and act on that Finisher's data. Seed one or more users per Finisher from `finishers.csv`.
+
+- No sign up, password reset, roles, or third-party identity providers are required.
+- Any session or token approach is fine.
+- We will assess that **the API enforces data isolation**, not the sophistication of the login flow.
+
+## Out of Scope
+
+Not assessed:
+
+- Deployment and infrastructure
+- Real-time updates, websockets, streaming
+- Alerting, email, notifications
+
+## Technology
+
+- **Backend:** APIs in Python
+- **Frontend:** React
+- Everything else (framework, storage, libraries, project structure) is your choice.
+
+Project will be developed following the **spec-driven development** framework and practices.
+
+## The Data
+
+We will be using the data provided by TRACT `toy_data.zip` which contains six CSV files, shaped to model an export from a customer's systems: messy, flat, and potentially redundant.
+
+| File | Contents |
+| --- | --- |
+| `finishers.csv` | FairToy's customers |
+| `suppliers.csv` | Contract manufacturers |
+| `factories.csv` | Supplier sites |
+| `parts.csv` | Parts, and where each one is manufactured |
+| `toys.csv` | Finished toys |
+| `bill_of_materials.csv` | Which parts go into which toys, and in what quantity |
+
+We're free to transform, normalize, or restructure this data however we see fit, and to decide some of it isn't relevant.
+
+## Getting Started
+
+_TBD: setup, seeding and run instructions will be added as the application is built._
+
+## Architecture and Decisions
+
+_TBD: data model, API design, isolation approach, and scope trade-offs will be documented here._
