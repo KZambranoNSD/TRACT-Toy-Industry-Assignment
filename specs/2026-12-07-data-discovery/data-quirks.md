@@ -1,8 +1,23 @@
 # Data Quirks
 
-Findings from inspecting the six source CSVs in `data/` (gitignored). Row counts exclude the header. Each finding has a count and an example. Resolution rules are added in plan group 4; until then they read "TBD".
+Findings from inspecting the six source CSVs in `data/` (gitignored). Row counts exclude the header. Each finding has a count and an example, and each quirk has a resolution rule for the Phase 3 importer.
 
-Status: groups 1 to 3 (structure and keys, relationships and orphans, duplicates and formats) done. Resolution rules (group 4) are pending.
+Status: complete (groups 1 to 4).
+
+## Quirks and resolution rules
+
+Nothing in the source data is dropped. Q1 and Q2 are judgment calls (marked ⚖); the reasoning is in their sections.
+
+| # | File | Quirk | Count | Rule |
+| --- | --- | --- | --- | --- |
+| Q1 ⚖ | `toys.csv` | `toy_id` repeated under two Finishers | 5 keys, 5 extra rows | Keep both: one toy record per row, unique on `(toy_id, finisher_id)`; both share the `toy_id`'s parts list |
+| Q2 ⚖ | `parts.csv` | `part_id` repeated with a different supplier and factory | 22 keys, 22 extra rows | Dual-sourced: one part, several sources `(supplier, factory, cost)`; flagging any source's supplier affects the part |
+| Q3 | `factories.csv` | Empty `address_line` and `city` | 6 rows | Store as NULL; keep the factory |
+| Q4 | `suppliers.csv` | Supplier with no factories or parts (SUP-038) | 1 supplier | Keep; it can be flagged and shows zero affected toys |
+| Q5 | `factories.csv` | Factories that no part references | 46 of 232 | Keep |
+| Q6 | `factories.csv` | Factory names shared by different factory IDs | 26 names, 53 rows | Keep as distinct factories; no uniqueness on name; UI shows ID or address |
+| Q7 | `parts.csv` | Same name, supplier and factory under different `part_id` | 21 groups | Keep as distinct parts |
+| Q8 | `toys.csv`, `parts.csv` | Money written without trailing zeros | 34 prices, 48 costs | Parse with `Decimal`, store integer cents |
 
 ## Structural summary
 
@@ -23,20 +38,7 @@ All six files share the same basic shape, so there is nothing to special-case wh
 | `parts.csv` | 422 | **400** | `part_id` |
 | `bill_of_materials.csv` | 10463 | 10463 | `(toy_id, part_id)` |
 
-## Quirk index (group 1)
-
-| # | File | Quirk | Count | Resolution |
-| --- | --- | --- | --- | --- |
-| Q1 | `toys.csv` | `toy_id` repeated with conflicting data | 5 keys, 5 extra rows | TBD |
-| Q2 | `parts.csv` | `part_id` repeated with conflicting data | 22 keys, 22 extra rows | TBD |
-| Q3 | `factories.csv` | Empty `address_line` and `city` | 6 rows | TBD |
-| Q4 | `suppliers.csv` | Supplier with no factories and no parts (SUP-038) | 1 supplier | TBD |
-| Q5 | `factories.csv` | Factories that no part references | 46 of 232 | TBD |
-| Q6 | `factories.csv` | Factory names shared by different factory IDs | 26 names, 53 rows | TBD |
-| Q7 | `parts.csv` | Same part name, supplier and factory under different `part_id` | 21 groups | TBD |
-| Q8 | `toys.csv`, `parts.csv` | Prices and costs written without trailing zeros | 34 prices, 48 costs | TBD |
-
-Group 2 also quantified how far Q1 and Q2 reach into the bill of materials (see Relationships). Group 3 characterizes them further (see Duplicates and formats).
+Detailed findings follow, per file and then per check. Group 2 quantified how far Q1 and Q2 reach into the bill of materials (see Relationships); group 3 characterizes them further (see Duplicates and formats).
 
 ## finishers.csv
 
@@ -60,7 +62,7 @@ Columns: `factory_id`, `supplier_id`, `factory_name`, `address_line`, `city`, `c
 
 Example: `FAC-0032,SUP-007,Pacific Components — Shenzhen Plant,,,China`. Others: FAC-0035, FAC-0037, FAC-0131, FAC-0135, FAC-0197.
 
-Resolution: TBD.
+Resolution: store empty `address_line` and `city` as NULL and keep the factory. Its supplier, country and parts are complete, so the trace is unaffected; the UI shows the address as unknown.
 
 ## toys.csv
 
@@ -78,7 +80,9 @@ Columns: `toy_id`, `toy_name`, `finisher_id`, `retail_price_usd`, `units_per_yea
 
 The other two keys are TOY-0270 and TOY-0108. This matters for isolation (a toy must belong to exactly one Finisher) and for the bill of materials, which references toys by `toy_id` only.
 
-Resolution: TBD.
+Resolution (⚖ judgment call): keep both rows. Each `toys.csv` row becomes its own toy record with a surrogate primary key; the source `toy_id` is kept as a code, unique together with `finisher_id`. Price and volume stay per record. The bill-of-materials rows for a `toy_id` apply to every toy record with that code, so both Finishers' copies share one parts list.
+
+Why: the rows agree on name and differ only in Finisher-specific facts, which fits the same toy design being made for two Finishers. Dropping one would arbitrarily remove a toy from a Finisher's view; keeping both loses nothing and isolation still holds, since each Finisher's queries return only its own record. Alternatives considered: keep the first occurrence (arbitrary), exclude both (loses 5 toys and 185 BOM rows).
 
 ## parts.csv
 
@@ -94,9 +98,11 @@ Columns: `part_id`, `part_name`, `supplier_id`, `factory_id`, `unit_cost_usd`. 4
 | PRT-0196 | electronic module, SUP-016, FAC-0074, 3.09 | electronic module, SUP-015, FAC-0067, 2.59 |
 | PRT-0168 | wheel, SUP-014, FAC-0064, 3.66 | wheel, SUP-005, FAC-0022, 3.03 |
 
-This directly affects the trace from a flagged supplier through parts to toys: which supplier a part belongs to changes the set of affected toys. Whether the second row is a dual-sourcing record or a data error is a judgment call for group 4.
+This directly affects the trace from a flagged supplier through parts to toys: which supplier a part belongs to changes the set of affected toys. Whether the second row is a dual-sourcing record or a data error is a judgment call, settled below.
 
-Resolution: TBD.
+Resolution (⚖ judgment call): treat the part as dual-sourced. A part is identified by `part_id` with one name (the pairs always agree on name). Each `parts.csv` row becomes a part source holding `supplier_id`, `factory_id` and unit cost, unique on `(part_id, factory_id)`. A toy is affected when any source of any of its parts belongs to a flagged supplier, and the trace names the specific source.
+
+Why: the pairs agree on what the part is and differ only in who makes it and at what cost, which fits a part bought from two suppliers. For child labor exposure, over-reporting is the safer error: dropping a source could hide a real link to a flagged supplier, and the decision touches 269 of 300 toys. Alternatives considered: keep the first occurrence (may hide exposure), exclude both (breaks 269 toys' parts lists).
 
 ## bill_of_materials.csv
 
@@ -127,20 +133,20 @@ No dangling references anywhere.
 
 1 of 50 suppliers, `SUP-038`, has no factory in `factories.csv` and no part in `parts.csv`. It is a valid row, but it can never be traced to a toy: flagging it would show zero affected toys. The other 49 suppliers have both.
 
-Resolution: TBD.
+Resolution: keep SUP-038. It can be flagged like any supplier; its affected-toys list is simply empty.
 
 ### Q5: factories with no parts
 
 46 of the 232 factories are not referenced by any row in `parts.csv` (186 distinct factories are). They are valid rows and every one belongs to a known supplier. A flagged supplier's factories are still shown in the relation view, but some factories will list no parts.
 
-Resolution: TBD.
+Resolution: keep all 46. They show up under their supplier in the relation view with no parts.
 
 ### Reach of Q1 and Q2 into the bill of materials
 
 The bill of materials references toys and parts by ID alone, so it cannot say which of the two duplicate rows it means.
 
 - Q1: all 5 duplicated toys are used in the bill of materials, in 185 rows. Each of these toys has two different Finishers on record, so which Finisher owns those parts lists is undefined.
-- Q2: 576 bill-of-materials rows reference one of the 22 duplicated parts, and 269 of the 300 toys use at least one of them. So the Q2 decision (which supplier a part belongs to) changes the trace for nearly 90% of toys, and has to be settled in group 4 before the schema is final.
+- Q2: 576 bill-of-materials rows reference one of the 22 duplicated parts, and 269 of the 300 toys use at least one of them. So the Q2 decision (which supplier a part belongs to) changes the trace for nearly 90% of toys, and is settled in the Q2 resolution (dual-sourced).
 
 ## Duplicates and formats (group 3)
 
@@ -170,15 +176,15 @@ Exact and normalized comparisons found the same sets, so there is no case or whi
 
 The name is therefore not an identifier. Anything that displays a factory should also show its ID or address.
 
-Resolution: TBD.
+Resolution: keep them as distinct factories, keyed by `factory_id`, with no uniqueness constraint on `factory_name`. The UI shows the factory ID, and the address when present, next to the name.
 
 ### Q7: same part name, supplier and factory under different `part_id`
 
 21 groups (16 of 2, 4 of 3, 1 of 4) of rows share `part_name`, `supplier_id` and `factory_id` but have different `part_id` and different `unit_cost_usd`. Example: PRT-0094 (4.49), PRT-0264 (5.03), PRT-0181 (5.79) share one name, supplier and factory. Only 18 distinct part names exist across 400 parts (e.g. `wheel` 28, `electronic module` 31), so `part_name` is a generic category, not an identity, and a supplier's factory can plausibly make several variants. Every part in these groups is used in the bill of materials, and 3 of the groups involve a Q2 duplicated `part_id`.
 
-Not necessarily a defect. Treated as distinct parts unless group 4 decides otherwise.
+Not necessarily a defect.
 
-Resolution: TBD.
+Resolution: keep them as distinct parts, keyed by `part_id`. Each has its own BOM usage and cost, and nothing in the data says they are the same part.
 
 ### Bill of materials
 
@@ -186,7 +192,7 @@ Re-checked after the group 1 findings: 0 repeated `(toy_id, part_id)` pairs and 
 
 ### Formats
 
-- **Q8, trailing zeros dropped:** `retail_price_usd` has 271 values with 2 decimals and 34 with 1 (e.g. `39.5`); `unit_cost_usd` has 374 with 2 decimals and 48 with 1 (e.g. `4.4`). Nothing exceeds 2 decimals and every value matches `digits[.d|.dd]`. The number is correct but the text is not a fixed-width money format, so the importer should parse to a decimal or integer cents, not store text.
+- **Q8, trailing zeros dropped:** `retail_price_usd` has 271 values with 2 decimals and 34 with 1 (e.g. `39.5`); `unit_cost_usd` has 374 with 2 decimals and 48 with 1 (e.g. `4.4`). Nothing exceeds 2 decimals and every value matches `digits[.d|.dd]`. The number is correct but the text is not a fixed-width money format, so the importer should parse it, not store text. Resolution: parse with `Decimal` and store integer cents (`39.5` becomes `3950`), since SQLite has no exact decimal type; the API converts back to a 2-decimal value for display.
 - **Integers:** all `units_per_year` and `quantity` values are plain positive integers.
 - **Non-ASCII:** the only non-ASCII character in any file is the em dash `—`, present in all 232 `factory_name` values as the separator in `<Supplier name> — <City> Plant` (every name starts with its supplier's name, see Relationships). The importer must read files as UTF-8.
 - **Quotes, tabs, semicolons, pipes, double spaces:** none in any file.
