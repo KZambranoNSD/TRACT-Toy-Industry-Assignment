@@ -11,7 +11,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from app.models import Factory, Finisher, Part, PartSource, Supplier
+from app.models import BomLine, Factory, Finisher, Part, PartSource, Supplier, Toy
 
 Row = dict[str, str]
 
@@ -27,9 +27,18 @@ HEADERS = {
         "country",
     ],
     "parts.csv": ["part_id", "part_name", "supplier_id", "factory_id", "unit_cost_usd"],
+    "toys.csv": [
+        "toy_id",
+        "toy_name",
+        "finisher_id",
+        "retail_price_usd",
+        "units_per_year",
+    ],
+    "bill_of_materials.csv": ["toy_id", "part_id", "quantity"],
 }
 
 MONEY = re.compile(r"\d+(\.\d{1,2})?")
+POSITIVE_INT = re.compile(r"[1-9]\d*")
 
 
 class SeedError(Exception):
@@ -81,6 +90,13 @@ def cents(file: str, line: int, row: Row, column: str) -> int:
     if amount <= 0:
         raise SeedError(file, line, f"{column} must be positive")
     return amount
+
+
+def positive_int(file: str, line: int, row: Row, column: str) -> int:
+    value = required(file, line, row, column)
+    if not POSITIVE_INT.fullmatch(value):
+        raise SeedError(file, line, f"{column} {value!r} is not a positive integer")
+    return int(value)
 
 
 def check_unique(file: str, line: int, seen: set, key: object, what: str) -> None:
@@ -188,3 +204,54 @@ def load_parts(
             )
         )
     return set(names)
+
+
+def load_toys(
+    session: Session, data_dir: Path, finisher_ids: set[str]
+) -> dict[str, list[Toy]]:
+    """One toy record per row, even when a toy_id repeats (Q1).
+
+    Returns toy_code -> its records, used to expand the bill of materials.
+    """
+    file = "toys.csv"
+    by_code: dict[str, list[Toy]] = {}
+    seen: set[tuple[str, str]] = set()
+    for line, row in read_csv(data_dir, file):
+        toy_code = required(file, line, row, "toy_id")
+        finisher_id = required(file, line, row, "finisher_id")
+        if finisher_id not in finisher_ids:
+            raise SeedError(file, line, f"unknown finisher_id {finisher_id}")
+        check_unique(file, line, seen, (toy_code, finisher_id), "toy for finisher")
+        toy = Toy(
+            toy_code=toy_code,
+            finisher_id=finisher_id,
+            name=required(file, line, row, "toy_name"),
+            retail_price_cents=cents(file, line, row, "retail_price_usd"),
+            units_per_year=positive_int(file, line, row, "units_per_year"),
+        )
+        session.add(toy)
+        by_code.setdefault(toy_code, []).append(toy)
+    return by_code
+
+
+def load_bom(
+    session: Session,
+    data_dir: Path,
+    toys_by_code: dict[str, list[Toy]],
+    part_ids: set[str],
+) -> None:
+    """Copy each parts-list row to every toy record with that toy_code (Q1)."""
+    file = "bill_of_materials.csv"
+    session.flush()  # Assigns toy.id to the toys added by load_toys.
+    seen: set[tuple[str, str]] = set()
+    for line, row in read_csv(data_dir, file):
+        toy_code = required(file, line, row, "toy_id")
+        part_id = required(file, line, row, "part_id")
+        if toy_code not in toys_by_code:
+            raise SeedError(file, line, f"unknown toy_id {toy_code}")
+        if part_id not in part_ids:
+            raise SeedError(file, line, f"unknown part_id {part_id}")
+        check_unique(file, line, seen, (toy_code, part_id), "toy and part pair")
+        quantity = positive_int(file, line, row, "quantity")
+        for toy in toys_by_code[toy_code]:
+            session.add(BomLine(toy_id=toy.id, part_id=part_id, quantity=quantity))
