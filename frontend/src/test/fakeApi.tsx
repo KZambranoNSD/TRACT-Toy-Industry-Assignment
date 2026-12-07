@@ -38,10 +38,14 @@ export function stubApi(routes: Record<string, Handler>) {
   return fetchMock
 }
 
-/** Render the whole app at a path, with a fresh query cache and no retries. */
-export function renderApp(path: string) {
+/**
+ * Render the whole app at a path, with a fresh query cache and no retries.
+ * staleTime: Infinity makes cached data never refetch on its own, so a test
+ * can prove a refetch came from an invalidation.
+ */
+export function renderApp(path: string, { staleTime = 0 } = {}) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, staleTime } },
   })
   return render(
     <QueryClientProvider client={client}>

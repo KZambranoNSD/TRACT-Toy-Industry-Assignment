@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import {
   flagSupplier,
   getSuppliers,
@@ -91,7 +92,13 @@ function FlagCell({ supplier }: { supplier: Supplier }) {
   if (flag) {
     return (
       <div>
-        <span className="flag-badge">Flagged</span>{' '}
+        <Link
+          to="/affected-toys"
+          className="flag-badge"
+          title="See the toys this flag affects"
+        >
+          Flagged
+        </Link>{' '}
         <span className="muted">
           {formatDate(flag.flagged_at)} by {flag.flagged_by}
         </span>
@@ -115,6 +122,7 @@ function FlagAction({ supplier }: { supplier: Supplier }) {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ['suppliers'] }),
         queryClient.invalidateQueries({ queryKey: ['toy'] }),
+        queryClient.invalidateQueries({ queryKey: ['affected-toys'] }),
       ]),
   })
 
