@@ -14,6 +14,16 @@ export type Toy = {
   units_per_year: number
 }
 
+/** A Finisher's flag on a supplier: who, when (ISO 8601, UTC) and why. */
+export type FlagInfo = {
+  flagged_at: string
+  flagged_by: string
+  note: string | null
+}
+
+/** The API's limit on a flag note. */
+export const NOTE_MAX_LENGTH = 500
+
 export type ToySource = {
   unit_cost_cents: number
   factory: {
@@ -22,7 +32,12 @@ export type ToySource = {
     city: string | null // Missing in the source data for some factories.
     country: string
   }
-  supplier: { supplier_id: string; name: string; hq_country: string }
+  supplier: {
+    supplier_id: string
+    name: string
+    hq_country: string
+    flag: FlagInfo | null // Only ever your own Finisher's flag.
+  }
 }
 
 export type ToyPart = {
@@ -39,6 +54,7 @@ export type Supplier = {
   name: string
   hq_country: string
   in_my_chain: boolean
+  flag: FlagInfo | null // Only ever your own Finisher's flag.
 }
 
 export class ApiError extends Error {
@@ -116,4 +132,16 @@ export function getToy(id: string): Promise<ToyDetail> {
 
 export function getSuppliers(all: boolean): Promise<Supplier[]> {
   return request(`/suppliers?all=${all}`)
+}
+
+/** Flag a supplier in your chain. Flagging again returns the first flag. */
+export function flagSupplier(
+  supplierId: string,
+  note: string,
+): Promise<FlagInfo> {
+  return request(`/suppliers/${encodeURIComponent(supplierId)}/flag`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ note: note.trim() || null }),
+  })
 }

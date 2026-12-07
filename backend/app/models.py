@@ -3,6 +3,8 @@
 Trace path: finisher -> toy -> bom_line -> part -> part_source -> factory -> supplier.
 """
 
+from datetime import datetime
+
 from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -128,3 +130,29 @@ class BomLine(Base):
 
     toy: Mapped[Toy] = relationship(back_populates="bom_lines")
     part: Mapped[Part] = relationship(back_populates="bom_lines")
+
+
+NOTE_MAX_LENGTH = 500
+
+
+class SupplierFlag(Base):
+    """A Finisher's flag on a supplier in its chain (specs/2026-12-07-flag-supplier).
+
+    One per Finisher and supplier: two Finishers flag a shared supplier
+    independently, and neither sees the other's flag.
+    """
+
+    __tablename__ = "supplier_flag"
+    __table_args__ = (
+        UniqueConstraint("finisher_id", "supplier_id"),
+        CheckConstraint(f"length(note) <= {NOTE_MAX_LENGTH}", name="note_max_length"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    finisher_id: Mapped[str] = mapped_column(
+        ForeignKey("finisher.finisher_id"), index=True
+    )
+    supplier_id: Mapped[str] = mapped_column(ForeignKey("supplier.supplier_id"))
+    flagged_at: Mapped[datetime]  # UTC; SQLite stores it without the offset.
+    flagged_by: Mapped[str]  # The user's email: users are rebuilt on reseed.
+    note: Mapped[str | None]
