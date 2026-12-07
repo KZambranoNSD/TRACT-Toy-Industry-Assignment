@@ -27,6 +27,7 @@ Extras we commit to:
 - **Unflag and recall status:** unflag a supplier, and track affected toys through order halt and recall.
 - **Exposure summary:** counts of affected toys, parts, and suppliers per Finisher.
 - **Search and filter:** find toys and suppliers by name or flagged status.
+- **Supplier directory:** a Finisher's suppliers (those reachable through its own toys), with a toggle to view all suppliers. View-all shows only supplier reference data (name, country); acting on a supplier, such as flagging it, stays limited to the Finisher's own chain.
 
 ## Out of scope
 
