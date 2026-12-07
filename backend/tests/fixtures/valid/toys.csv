@@ -1,0 +1,4 @@
+toy_id,toy_name,finisher_id,retail_price_usd,units_per_year
+TOY-0001,Comet Fort,FIN-001,12.27,1000
+TOY-0001,Comet Fort,FIN-002,12.36,2000
+TOY-0002,Pixel Camp,FIN-002,39.5,500
