@@ -87,18 +87,29 @@ We're free to transform, normalize, or restructure this data however we see fit,
 
 ## Getting Started
 
-> Work in progress: only the scaffold exists so far. Seeding and a full setup walkthrough arrive in roadmap phase 12.
+> Work in progress: the scaffold and data import exist so far. A full setup walkthrough arrives in roadmap phase 12.
 
 ### Prerequisites
 
 - [uv](https://docs.astral.sh/uv/) (manages Python 3.12+ and backend dependencies)
 - Node 22 (the version in `frontend/.nvmrc`; with nvm, run `nvm use` inside `frontend/`)
 
-### Run the backend
+### Seed the database
+
+Unzip `toy_data.zip` into `data/` at the repo root (it is gitignored), then:
 
 ```bash
 cd backend
 uv sync
+uv run python -m app.seed
+```
+
+This creates `backend/tract.db` and prints a row count per table. Re-running it drops and reloads everything, giving the same counts. If any row breaks an import rule, it stops with the file, line and rule, and leaves the database unchanged. Override the paths with `TRACT_DATA_DIR` and `TRACT_DATABASE_URL`. How the data is cleaned is documented in `specs/2026-12-07-data-discovery/`.
+
+### Run the backend
+
+```bash
+cd backend
 uv run uvicorn app.main:app --reload
 ```
 

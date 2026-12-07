@@ -6,11 +6,15 @@ Any row that breaks a rule raises SeedError naming the file, line and rule.
 
 import csv
 import re
+import sys
 from decimal import Decimal
 from pathlib import Path
 
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
+from app.db import Base, engine
 from app.models import BomLine, Factory, Finisher, Part, PartSource, Supplier, Toy
 
 Row = dict[str, str]
@@ -255,3 +259,45 @@ def load_bom(
         quantity = positive_int(file, line, row, "quantity")
         for toy in toys_by_code[toy_code]:
             session.add(BomLine(toy_id=toy.id, part_id=part_id, quantity=quantity))
+
+
+TABLES = ["finisher", "supplier", "factory", "part", "part_source", "toy", "bom_line"]
+
+
+def seed(data_dir: Path, engine: Engine) -> dict[str, int]:
+    """Drop, recreate and load all tables in one transaction; return row counts.
+
+    On a SeedError the transaction rolls back and the database is unchanged.
+    """
+    with engine.begin() as connection:
+        Base.metadata.drop_all(connection)
+        Base.metadata.create_all(connection)
+        with Session(bind=connection) as session:
+            finisher_ids = load_finishers(session, data_dir)
+            supplier_ids = load_suppliers(session, data_dir)
+            supplier_of = load_factories(session, data_dir, supplier_ids)
+            part_ids = load_parts(session, data_dir, supplier_of)
+            toys_by_code = load_toys(session, data_dir, finisher_ids)
+            load_bom(session, data_dir, toys_by_code, part_ids)
+            session.flush()
+        tables = Base.metadata.tables
+        return {
+            name: connection.scalar(select(func.count()).select_from(tables[name]))
+            for name in TABLES
+        }
+
+
+def main() -> int:
+    try:
+        counts = seed(settings.data_dir, engine)
+    except SeedError as error:
+        print(f"Import failed, nothing was written: {error}", file=sys.stderr)
+        return 1
+    print(f"Seeded {settings.database_url} from {settings.data_dir}")
+    for table, count in counts.items():
+        print(f"  {table:<12} {count:>6}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
