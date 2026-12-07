@@ -21,6 +21,7 @@ from app.scoping import (
     list_affected_toys,
     list_suppliers,
     list_toys,
+    set_toy_status,
     unflag_supplier,
 )
 
@@ -263,6 +264,8 @@ def test_another_finishers_flag_never_affects_your_toys(db):
 def test_affected_toys_take_one_query(db):
     flag(db, "FIN-001", "SUP-001")
     flag(db, "FIN-001", "SUP-002")
+    toy = toy_id(db, "TOY-0001", "FIN-001")
+    set_toy_status(db, "FIN-001", toy, RecallStatus.RECALLED, "fin-001@tract.local")
     db.expire_all()
     statements: list[str] = []
 
@@ -276,10 +279,12 @@ def test_affected_toys_take_one_query(db):
         affected = list_affected_toys(db, "FIN-001")
         # Reading the paths must not lazy-load anything either.
         trace_rows = [(p.part.name, p.supplier.name) for p in affected[0].paths]
+        status = affected[0].status.status  # Loaded in the same statement.
     finally:
         event.remove(db.get_bind(), "before_cursor_execute", count)
 
     assert len(trace_rows) == 3
+    assert status == RecallStatus.RECALLED
     assert len(statements) == 1
 
 
@@ -294,6 +299,7 @@ def test_every_scoping_function_requires_finisher_id():
         flags_by_supplier,
         list_affected_toys,
         unflag_supplier,
+        set_toy_status,
     ):
         parameter = inspect.signature(function).parameters["finisher_id"]
         assert parameter.default is inspect.Parameter.empty, function.__name__

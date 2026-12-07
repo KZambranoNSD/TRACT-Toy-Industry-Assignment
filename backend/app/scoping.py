@@ -20,6 +20,7 @@ from app.models import (
     Factory,
     Part,
     PartSource,
+    RecallStatus,
     Supplier,
     SupplierFlag,
     Toy,
@@ -188,6 +189,7 @@ class AffectedPath:
 class AffectedToy:
     toy: Toy
     paths: list[AffectedPath]  # By part ID, then factory ID; never empty.
+    status: ToyStatus | None  # The caller's; None means "orders halted".
 
 
 def _own_flag(finisher_id: str) -> ColumnElement[bool]:
@@ -234,7 +236,11 @@ def list_affected_toys(session: Session, finisher_id: str) -> list[AffectedToy]:
     own_flag = _own_flag(finisher_id)
     flagged_parts = _flagged_part_ids(finisher_id)
     rows = session.execute(
-        select(Toy, BomLine, Part, Factory, Supplier, SupplierFlag)
+        select(Toy, ToyStatus, BomLine, Part, Factory, Supplier, SupplierFlag)
+        .outerjoin(
+            ToyStatus,
+            (ToyStatus.toy_id == Toy.id) & (ToyStatus.finisher_id == finisher_id),
+        )
         .join(BomLine, BomLine.toy_id == Toy.id)
         .join(Part, Part.part_id == BomLine.part_id)
         .join(PartSource, PartSource.part_id == Part.part_id)
@@ -247,7 +253,9 @@ def list_affected_toys(session: Session, finisher_id: str) -> list[AffectedToy]:
 
     affected = []
     # Rows arrive sorted by toy, then part, so groupby sees each group once.
-    for toy, toy_rows in groupby(rows, key=lambda row: row.Toy):
+    for (toy, toy_status), toy_rows in groupby(
+        rows, key=lambda row: (row.Toy, row.ToyStatus)
+    ):
         paths = []
         for line, part_rows in groupby(toy_rows, key=lambda row: row.BomLine):
             sources = list(part_rows)
@@ -270,8 +278,46 @@ def list_affected_toys(session: Session, finisher_id: str) -> list[AffectedToy]:
                 for row in sources
                 if row.SupplierFlag is not None
             ]
-        affected.append(AffectedToy(toy=toy, paths=paths))
+        affected.append(AffectedToy(toy=toy, paths=paths, status=toy_status))
     return affected
+
+
+def set_toy_status(
+    session: Session,
+    finisher_id: str,
+    toy_id: int,
+    status: RecallStatus,
+    updated_by: str,
+) -> ToyStatus | None:
+    """Set the recall status of one of the Finisher's affected toys and commit.
+
+    None if the toy is not the Finisher's or is not affected by its flags:
+    only affected toys have a status. Any status may follow any other.
+    """
+    affected = session.scalar(
+        select(Toy.id).where(
+            Toy.id == toy_id,
+            Toy.finisher_id == finisher_id,
+            Toy.id.in_(_affected_toy_ids(finisher_id)),
+        )
+    )
+    if affected is None:
+        return None
+    for _attempt in range(2):
+        row = session.get(ToyStatus, toy_id) or ToyStatus(
+            toy_id=toy_id, finisher_id=finisher_id
+        )
+        row.status = status
+        row.updated_at = datetime.now(UTC)
+        row.updated_by = updated_by
+        session.add(row)
+        try:
+            session.commit()
+            return row
+        except IntegrityError:
+            # A concurrent request created the row first: update theirs.
+            session.rollback()
+    raise RuntimeError(f"could not save the status of toy {toy_id}")
 
 
 def unflag_supplier(session: Session, finisher_id: str, supplier_id: str) -> bool:
