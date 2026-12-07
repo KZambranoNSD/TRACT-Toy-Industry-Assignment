@@ -10,6 +10,7 @@ const MINE = [
     name: 'Orient Components',
     hq_country: 'Poland',
     in_my_chain: true,
+    flag: null,
   },
 ]
 const OTHER = {
@@ -17,6 +18,7 @@ const OTHER = {
   name: 'Solo Plastics',
   hq_country: 'Vietnam',
   in_my_chain: false,
+  flag: null,
 }
 
 beforeEach(() => sessionStorage.setItem('tract.token', 'tok-1'))
@@ -46,7 +48,7 @@ test('lists only suppliers in your toys by default', async () => {
   renderApp('/suppliers')
 
   const table = await screen.findByRole('table', { name: '1 supplier' })
-  expect(rowTexts(table)).toEqual(['SUP-001Orient ComponentsPoland'])
+  expect(rowTexts(table)).toEqual(['SUP-001Orient ComponentsPolandFlag'])
   expect(
     screen.getByRole('checkbox', { name: 'Show all suppliers' }),
   ).not.toBeChecked()
@@ -66,7 +68,7 @@ test('show all asks the API for every supplier and marks those outside your toys
 
   const table = await screen.findByRole('table', { name: '2 suppliers' })
   expect(rowTexts(table)).toEqual([
-    'SUP-001Orient ComponentsPolandYes',
+    'SUP-001Orient ComponentsPolandYesFlag',
     'SUP-004Solo PlasticsVietnamNot in your toys',
   ])
   expect(
@@ -109,4 +111,127 @@ test('the Suppliers nav link opens the page', async () => {
   expect(
     await screen.findByRole('heading', { name: 'Suppliers' }),
   ).toBeInTheDocument()
+})
+
+// Flagging (specs/2026-12-07-flag-supplier).
+
+const FLAG = {
+  flagged_at: '2026-12-07T12:00:00Z', // Midday UTC: the same date in any zone.
+  flagged_by: 'fin-001@tract.local',
+  note: 'Audit found minors',
+}
+
+/** A fake API whose GET reflects a flag once PUT has stored it. */
+function stubFlaggable(put: (init?: RequestInit) => Response) {
+  let flag: typeof FLAG | null = null
+  const fetchMock = stubApi({
+    'GET /auth/me': () => json(ME),
+    'GET /suppliers?all=false': () => json([{ ...MINE[0], flag }]),
+    'GET /suppliers?all=true': () => json([{ ...MINE[0], flag }, OTHER]),
+    'PUT /suppliers/SUP-001/flag': (init) => {
+      const response = put(init)
+      if (response.ok) flag = FLAG
+      return response
+    },
+  })
+  const puts = () =>
+    fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
+  return { puts }
+}
+
+test('Confirm flags the supplier with the note and shows the badge', async () => {
+  const { puts } = stubFlaggable(() => json(FLAG))
+  renderApp('/suppliers')
+  const user = userEvent.setup()
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Flag Orient Components' }),
+  )
+  await user.type(
+    screen.getByRole('textbox', { name: 'Note (optional)' }),
+    'Audit found minors',
+  )
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+  expect(await screen.findByText('Flagged')).toBeInTheDocument()
+  expect(
+    screen.getByText('Dec 7, 2026 by fin-001@tract.local'),
+  ).toBeInTheDocument()
+  expect(screen.getByText('Audit found minors')).toBeInTheDocument()
+  expect(puts()).toHaveLength(1)
+  expect(JSON.parse(String(puts()[0][1]?.body))).toEqual({
+    note: 'Audit found minors',
+  })
+  expect(
+    screen.queryByRole('button', { name: 'Flag Orient Components' }),
+  ).not.toBeInTheDocument()
+})
+
+test('Cancel closes the form and sends nothing', async () => {
+  const { puts } = stubFlaggable(() => json(FLAG))
+  renderApp('/suppliers')
+  const user = userEvent.setup()
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Flag Orient Components' }),
+  )
+  await user.type(
+    screen.getByRole('textbox', { name: 'Note (optional)' }),
+    'not sure',
+  )
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+  expect(
+    screen.getByRole('button', { name: 'Flag Orient Components' }),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(screen.queryByText('Flagged')).not.toBeInTheDocument()
+  expect(puts()).toHaveLength(0)
+})
+
+test('a flagged supplier shows the badge and no Flag button', async () => {
+  stubApi({
+    'GET /auth/me': () => json(ME),
+    'GET /suppliers?all=false': () => json([{ ...MINE[0], flag: FLAG }]),
+  })
+  renderApp('/suppliers')
+
+  const table = await screen.findByRole('table', { name: '1 supplier' })
+  expect(within(table).getByText('Flagged')).toBeInTheDocument()
+  expect(within(table).queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('suppliers outside your toys have no Flag button', async () => {
+  stubFlaggable(() => json(FLAG))
+  renderApp('/suppliers')
+  const user = userEvent.setup()
+
+  await user.click(
+    await screen.findByRole('checkbox', { name: 'Show all suppliers' }),
+  )
+  await screen.findByRole('table', { name: '2 suppliers' })
+
+  expect(
+    screen.getByRole('button', { name: 'Flag Orient Components' }),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Flag Solo Plastics' }),
+  ).not.toBeInTheDocument()
+})
+
+test('an API error is shown inline and the form stays open', async () => {
+  stubFlaggable(() => json({ detail: 'Supplier not found' }, 404))
+  renderApp('/suppliers')
+  const user = userEvent.setup()
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Flag Orient Components' }),
+  )
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Could not flag: Supplier not found',
+  )
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled()
+  expect(screen.queryByText('Flagged')).not.toBeInTheDocument()
 })

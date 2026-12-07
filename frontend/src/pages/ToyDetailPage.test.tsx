@@ -10,11 +10,13 @@ const ORIENT = {
   supplier_id: 'SUP-001',
   name: 'Orient Components',
   hq_country: 'Poland',
+  flag: null,
 }
 const KEYUAN = {
   supplier_id: 'SUP-002',
   name: 'Keyuan Works',
   hq_country: 'India',
+  flag: null,
 }
 
 const TOY: ToyDetail = {

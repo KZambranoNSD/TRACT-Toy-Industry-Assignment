@@ -1,6 +1,17 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
-import { getSuppliers } from '../api/client'
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
+import {
+  flagSupplier,
+  getSuppliers,
+  NOTE_MAX_LENGTH,
+  type Supplier,
+} from '../api/client'
+import { formatDate } from '../format'
 
 export default function SuppliersPage() {
   const [showAll, setShowAll] = useState(false)
@@ -45,6 +56,7 @@ export default function SuppliersPage() {
               <th scope="col">Name</th>
               <th scope="col">Country</th>
               {showAll && <th scope="col">In your toys</th>}
+              <th scope="col">Flag</th>
             </tr>
           </thead>
           <tbody>
@@ -58,11 +70,103 @@ export default function SuppliersPage() {
                     {supplier.in_my_chain ? 'Yes' : 'Not in your toys'}
                   </td>
                 )}
+                <td>
+                  <FlagCell supplier={supplier} />
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
     </section>
+  )
+}
+
+/**
+ * The flag, or a Flag action for suppliers in your toys. Suppliers outside
+ * your chain cannot be flagged (the API would answer 404).
+ */
+function FlagCell({ supplier }: { supplier: Supplier }) {
+  const { flag } = supplier
+  if (flag) {
+    return (
+      <div>
+        <span className="flag-badge">Flagged</span>{' '}
+        <span className="muted">
+          {formatDate(flag.flagged_at)} by {flag.flagged_by}
+        </span>
+        {flag.note && <p className="flag-note">{flag.note}</p>}
+      </div>
+    )
+  }
+  if (!supplier.in_my_chain) return null
+  return <FlagAction supplier={supplier} />
+}
+
+/** "Flag" opens an inline note form; Confirm sends it. No browser dialogs. */
+function FlagAction({ supplier }: { supplier: Supplier }) {
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [note, setNote] = useState('')
+  const mutation = useMutation({
+    mutationFn: () => flagSupplier(supplier.supplier_id, note),
+    // Every page that shows suppliers picks up the new flag.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['suppliers'] }),
+        queryClient.invalidateQueries({ queryKey: ['toy'] }),
+      ]),
+  })
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        aria-label={`Flag ${supplier.name}`}
+        onClick={() => setOpen(true)}
+      >
+        Flag
+      </button>
+    )
+  }
+
+  function cancel() {
+    setOpen(false)
+    setNote('')
+    mutation.reset()
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    mutation.mutate()
+  }
+
+  return (
+    <form
+      className="flag-form"
+      aria-label={`Flag ${supplier.name}`}
+      onSubmit={submit}
+    >
+      <label>
+        Note (optional)
+        <textarea
+          value={note}
+          maxLength={NOTE_MAX_LENGTH}
+          rows={2}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
+      <div>
+        <button type="submit" disabled={mutation.isPending}>
+          {mutation.isPending ? 'Flagging…' : 'Confirm'}
+        </button>{' '}
+        <button type="button" onClick={cancel} disabled={mutation.isPending}>
+          Cancel
+        </button>
+      </div>
+      {mutation.error && (
+        <p role="alert">Could not flag: {mutation.error.message}</p>
+      )}
+    </form>
   )
 }
