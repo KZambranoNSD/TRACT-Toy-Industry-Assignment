@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import AuthProvider from './auth/AuthProvider'
 import RequireAuth from './auth/RequireAuth'
 import Layout from './components/Layout'
+import AffectedToysPage from './pages/AffectedToysPage'
 import LoginPage from './pages/LoginPage'
 import SuppliersPage from './pages/SuppliersPage'
 import ToyDetailPage from './pages/ToyDetailPage'
@@ -17,6 +18,7 @@ export default function App() {
             <Route path="/toys" element={<ToysPage />} />
             <Route path="/toys/:id" element={<ToyDetailPage />} />
             <Route path="/suppliers" element={<SuppliersPage />} />
+            <Route path="/affected-toys" element={<AffectedToysPage />} />
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/toys" replace />} />

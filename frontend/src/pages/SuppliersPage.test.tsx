@@ -235,3 +235,75 @@ test('an API error is shown inline and the form stays open', async () => {
   expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled()
   expect(screen.queryByText('Flagged')).not.toBeInTheDocument()
 })
+
+// Links to the affected toys (specs/2026-12-07-affected-toys).
+
+test('the Flagged badge links to the Affected toys page', async () => {
+  stubApi({
+    'GET /auth/me': () => json(ME),
+    'GET /suppliers?all=false': () => json([{ ...MINE[0], flag: FLAG }]),
+    'GET /affected-toys': () => json([]),
+  })
+  renderApp('/suppliers')
+
+  await userEvent
+    .setup()
+    .click(await screen.findByRole('link', { name: 'Flagged' }))
+
+  expect(
+    await screen.findByRole('heading', { name: 'Affected toys' }),
+  ).toBeInTheDocument()
+})
+
+test('after flagging, the Affected toys page shows the new toy without a reload', async () => {
+  let flagged = false
+  const affectedToy = {
+    id: 1,
+    toy_code: 'TOY-0001',
+    name: 'Comet Fort',
+    paths: [
+      {
+        part: { part_id: 'PRT-0001', name: 'wheel', quantity: 4 },
+        factory: {
+          factory_id: 'FAC-0001',
+          name: 'Orient — Rayong Plant',
+          city: 'Rayong',
+          country: 'Thailand',
+        },
+        supplier: { ...MINE[0], flag: FLAG },
+        alternatives: [],
+      },
+    ],
+  }
+  const fetchMock = stubApi({
+    'GET /auth/me': () => json(ME),
+    'GET /suppliers?all=false': () =>
+      json([{ ...MINE[0], flag: flagged ? FLAG : null }]),
+    'GET /affected-toys': () => json(flagged ? [affectedToy] : []),
+    'PUT /suppliers/SUP-001/flag': () => {
+      flagged = true
+      return json(FLAG)
+    },
+  })
+  // Data never goes stale, so only the flag's invalidation can refetch it.
+  renderApp('/affected-toys', { staleTime: Infinity })
+  const user = userEvent.setup()
+  const empty = await screen.findByText(/No toys are affected/)
+
+  await user.click(within(empty).getByRole('link', { name: 'Suppliers' }))
+  await user.click(
+    await screen.findByRole('button', { name: 'Flag Orient Components' }),
+  )
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  await user.click(await screen.findByRole('link', { name: 'Flagged' }))
+
+  expect(
+    await screen.findByRole('table', { name: '1 affected toy' }),
+  ).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Comet Fort' })).toBeInTheDocument()
+  expect(
+    fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith('/affected-toys'),
+    ).length,
+  ).toBeGreaterThanOrEqual(2)
+})

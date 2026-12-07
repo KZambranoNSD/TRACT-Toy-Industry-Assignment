@@ -49,6 +49,27 @@ export type ToyPart = {
 
 export type ToyDetail = Toy & { parts: ToyPart[] }
 
+/** One way a toy reaches a supplier you flagged: part → factory → supplier. */
+export type AffectedPath = {
+  part: { part_id: string; name: string; quantity: number } // Per toy.
+  factory: ToySource['factory']
+  supplier: {
+    supplier_id: string
+    name: string
+    hq_country: string
+    flag: FlagInfo // Your own flag.
+  }
+  // The part's other suppliers you have not flagged (dual-sourced parts).
+  alternatives: { supplier_id: string; name: string }[]
+}
+
+export type AffectedToy = {
+  id: number
+  toy_code: string
+  name: string
+  paths: AffectedPath[] // By part ID, then factory ID.
+}
+
 export type Supplier = {
   supplier_id: string
   name: string
@@ -132,6 +153,11 @@ export function getToy(id: string): Promise<ToyDetail> {
 
 export function getSuppliers(all: boolean): Promise<Supplier[]> {
   return request(`/suppliers?all=${all}`)
+}
+
+/** Your toys that reach a supplier you flagged, with every path. */
+export function getAffectedToys(): Promise<AffectedToy[]> {
+  return request('/affected-toys')
 }
 
 /** Flag a supplier in your chain. Flagging again returns the first flag. */

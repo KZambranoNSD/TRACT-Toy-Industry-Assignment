@@ -15,6 +15,7 @@ export default function Layout() {
         <nav>
           <NavLink to="/toys">Toys</NavLink>
           <NavLink to="/suppliers">Suppliers</NavLink>
+          <NavLink to="/affected-toys">Affected toys</NavLink>
         </nav>
         <div className="user">
           {me && <span>{me.email}</span>}

@@ -8,7 +8,7 @@ import inspect
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
 from app.models import SupplierFlag, Toy
@@ -18,6 +18,7 @@ from app.scoping import (
     get_supplier,
     get_toy,
     get_toy_chain,
+    list_affected_toys,
     list_suppliers,
     list_toys,
 )
@@ -180,6 +181,107 @@ def test_list_suppliers_rows_carry_the_callers_flag(db):
     assert len(list_suppliers(db, "FIN-002", include_all=True)) == 4
 
 
+def trace(db: Session, finisher_id: str) -> dict[str, list[tuple]]:
+    """toy_code -> [(part_id, quantity, factory_id, supplier_id, alternatives)]."""
+    return {
+        affected.toy.toy_code: [
+            (
+                path.part.part_id,
+                path.quantity,
+                path.factory.factory_id,
+                path.supplier.supplier_id,
+                [s.supplier_id for s in path.alternatives],
+            )
+            for path in affected.paths
+        ]
+        for affected in list_affected_toys(db, finisher_id)
+    }
+
+
+def test_no_flags_means_no_affected_toys(db):
+    assert list_affected_toys(db, "FIN-001") == []
+    assert list_affected_toys(db, "FIN-002") == []
+
+
+def test_affected_toy_lists_every_path_to_the_flagged_supplier(db):
+    flag(db, "FIN-001", "SUP-001")
+
+    # PRT-0002 is dual-sourced (Q2): the unflagged SUP-002 is its alternative.
+    assert trace(db, "FIN-001") == {
+        "TOY-0001": [
+            ("PRT-0001", 4, "FAC-0001", "SUP-001", []),
+            ("PRT-0002", 2, "FAC-0002", "SUP-001", ["SUP-002"]),
+        ]
+    }
+
+
+def test_affected_toy_is_the_callers_own_record(db):
+    flag(db, "FIN-001", "SUP-001")
+
+    [affected] = list_affected_toys(db, "FIN-001")
+    assert affected.toy.finisher_id == "FIN-001"
+    assert affected.paths[0].flag.finisher_id == "FIN-001"
+
+
+def test_flagged_alternative_becomes_a_path(db):
+    flag(db, "FIN-001", "SUP-002")
+
+    assert trace(db, "FIN-001") == {
+        "TOY-0001": [("PRT-0002", 2, "FAC-0003", "SUP-002", ["SUP-001"])]
+    }
+
+    flag(db, "FIN-001", "SUP-001")
+
+    assert trace(db, "FIN-001") == {
+        "TOY-0001": [
+            ("PRT-0001", 4, "FAC-0001", "SUP-001", []),
+            ("PRT-0002", 2, "FAC-0002", "SUP-001", []),
+            ("PRT-0002", 2, "FAC-0003", "SUP-002", []),
+        ]
+    }
+
+
+def test_supplier_used_by_one_toy_affects_only_that_toy(db):
+    flag(db, "FIN-002", "SUP-004")
+
+    assert trace(db, "FIN-002") == {
+        "TOY-0002": [("PRT-0004", 3, "FAC-0005", "SUP-004", [])]
+    }
+
+
+def test_another_finishers_flag_never_affects_your_toys(db):
+    # FIN-002 owns its own TOY-0001 record using SUP-001 (Q1).
+    flag(db, "FIN-001", "SUP-001")
+    assert list_affected_toys(db, "FIN-002") == []
+
+    flag(db, "FIN-002", "SUP-004")
+    assert set(trace(db, "FIN-001")) == {"TOY-0001"}
+    assert set(trace(db, "FIN-002")) == {"TOY-0002"}
+
+
+def test_affected_toys_take_one_query(db):
+    flag(db, "FIN-001", "SUP-001")
+    flag(db, "FIN-001", "SUP-002")
+    db.expire_all()
+    statements: list[str] = []
+
+    def count(_conn, _cursor, statement: str, *_args) -> None:
+        # db.py issues BEGIN itself on SQLite; it is not a query.
+        if statement != "BEGIN":
+            statements.append(statement)
+
+    event.listen(db.get_bind(), "before_cursor_execute", count)
+    try:
+        affected = list_affected_toys(db, "FIN-001")
+        # Reading the paths must not lazy-load anything either.
+        trace_rows = [(p.part.name, p.supplier.name) for p in affected[0].paths]
+    finally:
+        event.remove(db.get_bind(), "before_cursor_execute", count)
+
+    assert len(trace_rows) == 3
+    assert len(statements) == 1
+
+
 def test_every_scoping_function_requires_finisher_id():
     for function in (
         list_toys,
@@ -189,6 +291,7 @@ def test_every_scoping_function_requires_finisher_id():
         get_supplier,
         flag_supplier,
         flags_by_supplier,
+        list_affected_toys,
     ):
         parameter = inspect.signature(function).parameters["finisher_id"]
         assert parameter.default is inspect.Parameter.empty, function.__name__

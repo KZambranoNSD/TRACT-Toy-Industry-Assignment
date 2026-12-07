@@ -9,6 +9,7 @@ that would reveal it exists; routes turn None into a 404.
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import groupby
 
 from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
@@ -167,6 +168,86 @@ def flag_supplier(
         session.rollback()
         return _get_flag(session, finisher_id, supplier_id)
     return flag
+
+
+@dataclass(frozen=True)
+class AffectedPath:
+    """One way a toy reaches a flagged supplier: part -> factory -> supplier."""
+
+    part: Part
+    quantity: int  # Of this part per toy.
+    factory: Factory
+    supplier: Supplier
+    flag: SupplierFlag  # The caller's own flag on the supplier.
+    # The part's other suppliers the caller has not flagged (dual-sourced, Q2).
+    alternatives: tuple[Supplier, ...]
+
+
+@dataclass(frozen=True)
+class AffectedToy:
+    toy: Toy
+    paths: list[AffectedPath]  # By part ID, then factory ID; never empty.
+
+
+def list_affected_toys(session: Session, finisher_id: str) -> list[AffectedToy]:
+    """The Finisher's toys that use a part made for a supplier it flagged.
+
+    Only the Finisher's own flags count. A part with any flagged source makes
+    the toy affected: the data does not say which source supplied which units.
+    One statement: every source of each such part, with the caller's flag or
+    NULL; flagged sources become paths, unflagged ones their alternatives.
+    """
+    own_flag = (SupplierFlag.supplier_id == Supplier.supplier_id) & (
+        SupplierFlag.finisher_id == finisher_id
+    )
+    flagged_parts = (
+        select(PartSource.part_id)
+        .join(Factory, Factory.factory_id == PartSource.factory_id)
+        .join(Supplier, Supplier.supplier_id == Factory.supplier_id)
+        .join(SupplierFlag, own_flag)
+        # Self-contained: the outer query joins the same tables, which would
+        # otherwise be correlated into this subquery.
+        .correlate(None)
+    )
+    rows = session.execute(
+        select(Toy, BomLine, Part, Factory, Supplier, SupplierFlag)
+        .join(BomLine, BomLine.toy_id == Toy.id)
+        .join(Part, Part.part_id == BomLine.part_id)
+        .join(PartSource, PartSource.part_id == Part.part_id)
+        .join(Factory, Factory.factory_id == PartSource.factory_id)
+        .join(Supplier, Supplier.supplier_id == Factory.supplier_id)
+        .outerjoin(SupplierFlag, own_flag)
+        .where(Toy.finisher_id == finisher_id, Part.part_id.in_(flagged_parts))
+        .order_by(Toy.toy_code, Part.part_id, Factory.factory_id)
+    )
+
+    affected = []
+    # Rows arrive sorted by toy, then part, so groupby sees each group once.
+    for toy, toy_rows in groupby(rows, key=lambda row: row.Toy):
+        paths = []
+        for line, part_rows in groupby(toy_rows, key=lambda row: row.BomLine):
+            sources = list(part_rows)
+            alternatives = tuple(
+                {
+                    row.Supplier.supplier_id: row.Supplier
+                    for row in sources
+                    if row.SupplierFlag is None
+                }.values()
+            )
+            paths += [
+                AffectedPath(
+                    part=row.Part,
+                    quantity=line.quantity,
+                    factory=row.Factory,
+                    supplier=row.Supplier,
+                    flag=row.SupplierFlag,
+                    alternatives=alternatives,
+                )
+                for row in sources
+                if row.SupplierFlag is not None
+            ]
+        affected.append(AffectedToy(toy=toy, paths=paths))
+    return affected
 
 
 def flags_by_supplier(session: Session, finisher_id: str) -> dict[str, SupplierFlag]:
