@@ -84,6 +84,17 @@ td.num {
   color: #59636e;
 }
 
+h3 {
+  margin-top: 2rem;
+}
+
+/* One line per source; a dual-sourced part shows two. */
+ul.sources {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 .login {
   max-width: 22rem;
   margin: 4rem auto;
