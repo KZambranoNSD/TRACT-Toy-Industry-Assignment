@@ -41,7 +41,7 @@ def test_token_round_trip_returns_user_id():
 def test_token_signed_with_another_secret_is_rejected():
     token = jwt.encode(
         {"sub": "42", "exp": datetime.now(UTC) + timedelta(minutes=5)},
-        "some-other-secret",
+        "another-secret-that-is-at-least-32-bytes",
         algorithm="HS256",
     )
     with pytest.raises(AuthError):

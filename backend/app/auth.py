@@ -7,10 +7,14 @@ import hashlib
 import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
+from functools import cache
 
 import jwt
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.models import User
 
 JWT_ALGORITHM = "HS256"
 
@@ -72,3 +76,22 @@ def decode_access_token(token: str) -> int:
         return int(claims["sub"])
     except (jwt.InvalidTokenError, ValueError) as error:
         raise AuthError(str(error)) from error
+
+
+@cache
+def _dummy_hash() -> str:
+    """A real hash to check against when the email is unknown (see authenticate)."""
+    return hash_password(secrets.token_hex(16))
+
+
+def authenticate(session: Session, email: str, password: str) -> User | None:
+    """Return the user for these credentials, or None.
+
+    An unknown email still runs one scrypt check, so the response time does not
+    reveal which emails exist.
+    """
+    user = session.scalar(select(User).where(User.email == email.strip().lower()))
+    if user is None:
+        verify_password(password, _dummy_hash())
+        return None
+    return user if verify_password(password, user.password_hash) else None
