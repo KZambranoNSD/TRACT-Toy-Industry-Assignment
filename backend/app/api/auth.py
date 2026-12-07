@@ -4,8 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.auth import authenticate, create_access_token
+from app.auth import authenticate, create_access_token, get_current_user
 from app.db import get_session
+from app.models import User
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -33,3 +34,13 @@ def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return TokenResponse(access_token=create_access_token(user.user_id))
+
+
+class MeResponse(BaseModel):
+    email: str
+    finisher_id: str
+
+
+@router.get("/me")
+def me(user: Annotated[User, Depends(get_current_user)]) -> MeResponse:
+    return MeResponse(email=user.email, finisher_id=user.finisher_id)

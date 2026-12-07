@@ -8,12 +8,16 @@ import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
 from functools import cache
+from typing import Annotated
 
 import jwt
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.db import get_session
 from app.models import User
 
 JWT_ALGORITHM = "HS256"
@@ -95,3 +99,33 @@ def authenticate(session: Session, email: str, password: str) -> User | None:
         verify_password(password, _dummy_hash())
         return None
     return user if verify_password(password, user.password_hash) else None
+
+
+# auto_error=False: we raise our own 401 so every failure looks the same.
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    session: Annotated[Session, Depends(get_session)],
+) -> User:
+    """FastAPI dependency: the user the bearer token belongs to, or a 401.
+
+    The user is loaded from the database, so a token for a user that no
+    longer exists (for example after a reseed) is rejected.
+    """
+    unauthorized = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Not authenticated",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    if credentials is None:
+        raise unauthorized
+    try:
+        user_id = decode_access_token(credentials.credentials)
+    except AuthError as error:
+        raise unauthorized from error
+    user = session.get(User, user_id)
+    if user is None:
+        raise unauthorized
+    return user

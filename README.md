@@ -117,6 +117,27 @@ The API runs at http://localhost:8000. Check http://localhost:8000/health, and s
 
 The allowed frontend origin defaults to `http://localhost:5173`; override it with the `TRACT_CORS_ORIGIN` environment variable.
 
+### Log in (dev users)
+
+The seed creates one user per Finisher: `<finisher_id in lowercase>@tract.local`, e.g. `fin-001@tract.local` for FIN-001. All of them share the seed password, `fairtoy-dev` by default. Passwords are stored only as scrypt hashes.
+
+```bash
+TOKEN=$(curl -s -X POST localhost:8000/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"fin-001@tract.local","password":"fairtoy-dev"}' | jq -r .access_token)
+curl -s localhost:8000/auth/me -H "Authorization: Bearer $TOKEN"
+```
+
+Tokens are signed JWTs (HS256) valid for 60 minutes. Anywhere other than your own machine, set these before seeding and starting the API:
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `TRACT_SEED_PASSWORD` | Password given to every seeded user | `fairtoy-dev` |
+| `TRACT_JWT_SECRET` | Key that signs tokens; use 32+ random bytes | A dev-only placeholder |
+| `TRACT_TOKEN_TTL_MINUTES` | Token lifetime | `60` |
+
+Changing the seed password needs a reseed; changing the JWT secret invalidates existing tokens.
+
 ### Run the frontend
 
 ```bash
