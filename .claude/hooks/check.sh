@@ -43,11 +43,17 @@ fail() {
 run() {
   local label=$1 dir=$2   # `local` keeps variables private to this function
   shift 2                 # drop the first two args; "$@" is now just the command
-  local out
+  local out rc
   # Run the command inside <dir> in a subshell and capture stdout+stderr
-  # (`2>&1` merges them). If the command fails (non-zero exit), the `||`
-  # branch calls fail() with its output.
-  out=$(cd "$dir" && "$@" 2>&1) || fail "$label" "$out"
+  # (`2>&1` merges them). `$?` is the exit code of that command.
+  out=$(cd "$dir" && "$@" 2>&1)
+  rc=$?
+  # pytest exits with code 5 when it finds NO tests at all. That's normal
+  # early in the project (roadmap phase 1 has none yet), so don't block on it.
+  [ "$label" = "pytest" ] && [ "$rc" -eq 5 ] && return 0
+  # Any other non-zero exit is a real failure: report it and block.
+  [ "$rc" -ne 0 ] && fail "$label" "$out"
+  return 0
 }
 
 # ---- Backend checks --------------------------------------------------------
@@ -61,10 +67,17 @@ fi
 # ---- Frontend checks -------------------------------------------------------
 # Same idea. `-d frontend/node_modules` ensures `npm install` has been run.
 if echo "$changed" | grep -q ' frontend/' && [ -f frontend/package.json ] && [ -d frontend/node_modules ]; then
+  # The hook's shell starts on the default Node (old). Switch to the version
+  # pinned in frontend/.nvmrc if nvm is available, in this shell only.
+  if [ -s "$HOME/.nvm/nvm.sh" ] && [ -f frontend/.nvmrc ]; then
+    . "$HOME/.nvm/nvm.sh" >/dev/null 2>&1
+    nvm use --silent "$(cat frontend/.nvmrc)" >/dev/null 2>&1
+  fi
   run "eslint"          frontend npx eslint .
   # `--` passes `--run` through npm to Vitest so it runs once and exits
   # instead of staying in watch mode (which would hang the hook).
-  run "frontend tests"  frontend npm test --silent -- --run
+  # `--passWithNoTests` is Vitest's equivalent of the pytest exit-5 case above.
+  run "frontend tests"  frontend npm test --silent -- --run --passWithNoTests
 fi
 
 # Everything passed (or there was nothing to check): let Claude stop.
