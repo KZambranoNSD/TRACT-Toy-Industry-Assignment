@@ -129,3 +129,17 @@ def get_current_user(
     if user is None:
         raise unauthorized
     return user
+
+
+def get_current_finisher_id(
+    user: Annotated[User, Depends(get_current_user)],
+) -> str:
+    """FastAPI dependency: the caller's Finisher, the scope of every data query.
+
+    It comes only from the database-loaded user, never from the token claims,
+    a path or a query parameter (specs/2026-12-07-isolation).
+    """
+    return user.finisher_id
+
+
+CurrentFinisherId = Annotated[str, Depends(get_current_finisher_id)]

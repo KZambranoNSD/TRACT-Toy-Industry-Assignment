@@ -112,3 +112,13 @@ def test_me_rejects_token_for_a_user_that_no_longer_exists(client, seeded_engine
         session.commit()
 
     assert_unauthorized(client.get("/auth/me", headers=bearer(token)))
+
+
+def test_finisher_comes_from_the_user_not_the_request(client):
+    response = client.get(
+        "/auth/me",
+        params={"finisher_id": "FIN-002"},
+        headers=bearer(token_for(client)) | {"X-Finisher-Id": "FIN-002"},
+    )
+
+    assert response.json()["finisher_id"] == "FIN-001"
