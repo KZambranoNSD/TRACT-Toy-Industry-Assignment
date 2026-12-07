@@ -1,0 +1,5 @@
+part_id,part_name,supplier_id,factory_id,unit_cost_usd
+PRT-0001,wheel,SUP-001,FAC-0001,4.4
+PRT-0002,LED array,SUP-001,FAC-0002,2.15
+PRT-0002,LED array,SUP-002,FAC-0003,2.05
+PRT-0003,wheel,SUP-001,FAC-0001,3.10

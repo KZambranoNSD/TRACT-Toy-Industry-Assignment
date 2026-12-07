@@ -1,0 +1,114 @@
+"""Normalized schema, as defined in specs/2026-12-07-data-discovery/schema.md.
+
+Trace path: finisher -> toy -> bom_line -> part -> part_source -> factory -> supplier.
+"""
+
+from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+
+class Finisher(Base):
+    __tablename__ = "finisher"
+
+    finisher_id: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+    hq_country: Mapped[str]
+
+    toys: Mapped[list["Toy"]] = relationship(back_populates="finisher")
+
+
+class Supplier(Base):
+    __tablename__ = "supplier"
+
+    supplier_id: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+    hq_country: Mapped[str]
+
+    factories: Mapped[list["Factory"]] = relationship(back_populates="supplier")
+
+
+class Factory(Base):
+    __tablename__ = "factory"
+
+    factory_id: Mapped[str] = mapped_column(primary_key=True)
+    supplier_id: Mapped[str] = mapped_column(
+        ForeignKey("supplier.supplier_id"), index=True
+    )
+    name: Mapped[str]  # Not unique: different plants share names (Q6).
+    address_line: Mapped[str | None]  # NULL when missing in the CSV (Q3).
+    city: Mapped[str | None]
+    country: Mapped[str]
+
+    supplier: Mapped[Supplier] = relationship(back_populates="factories")
+    part_sources: Mapped[list["PartSource"]] = relationship(back_populates="factory")
+
+
+class Part(Base):
+    __tablename__ = "part"
+
+    part_id: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]  # Not unique: names are generic categories (Q7).
+
+    sources: Mapped[list["PartSource"]] = relationship(back_populates="part")
+    bom_lines: Mapped[list["BomLine"]] = relationship(back_populates="part")
+
+
+class PartSource(Base):
+    """Who makes a part, where, and at what cost. A part can have several (Q2)."""
+
+    __tablename__ = "part_source"
+    __table_args__ = (
+        UniqueConstraint("part_id", "factory_id"),
+        CheckConstraint("unit_cost_cents > 0", name="unit_cost_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    part_id: Mapped[str] = mapped_column(ForeignKey("part.part_id"), index=True)
+    factory_id: Mapped[str] = mapped_column(
+        ForeignKey("factory.factory_id"), index=True
+    )
+    unit_cost_cents: Mapped[int]
+
+    part: Mapped[Part] = relationship(back_populates="sources")
+    factory: Mapped[Factory] = relationship(back_populates="part_sources")
+
+
+class Toy(Base):
+    """One record per toys.csv row; a toy_code can belong to two Finishers (Q1)."""
+
+    __tablename__ = "toy"
+    __table_args__ = (
+        UniqueConstraint("toy_code", "finisher_id"),
+        CheckConstraint("retail_price_cents > 0", name="retail_price_positive"),
+        CheckConstraint("units_per_year > 0", name="units_per_year_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    toy_code: Mapped[str]
+    finisher_id: Mapped[str] = mapped_column(
+        ForeignKey("finisher.finisher_id"), index=True
+    )
+    name: Mapped[str]
+    retail_price_cents: Mapped[int]
+    units_per_year: Mapped[int]
+
+    finisher: Mapped[Finisher] = relationship(back_populates="toys")
+    bom_lines: Mapped[list["BomLine"]] = relationship(back_populates="toy")
+
+
+class BomLine(Base):
+    """One line of a toy's parts list (bill of materials)."""
+
+    __tablename__ = "bom_line"
+    __table_args__ = (CheckConstraint("quantity > 0", name="quantity_positive"),)
+
+    toy_id: Mapped[int] = mapped_column(ForeignKey("toy.id"), primary_key=True)
+    part_id: Mapped[str] = mapped_column(
+        ForeignKey("part.part_id"), primary_key=True, index=True
+    )
+    quantity: Mapped[int]
+
+    toy: Mapped[Toy] = relationship(back_populates="bom_lines")
+    part: Mapped[Part] = relationship(back_populates="bom_lines")
