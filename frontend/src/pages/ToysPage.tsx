@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { getToys } from '../api/client'
 import { formatCents, formatCount } from '../format'
 
@@ -39,7 +40,9 @@ export default function ToysPage() {
             {toys.map((toy) => (
               <tr key={toy.id}>
                 <td>{toy.toy_code}</td>
-                <td>{toy.name}</td>
+                <td>
+                  <Link to={`/toys/${toy.id}`}>{toy.name}</Link>
+                </td>
                 <td className="num">{formatCents(toy.retail_price_cents)}</td>
                 <td className="num">{formatCount(toy.units_per_year)}</td>
               </tr>

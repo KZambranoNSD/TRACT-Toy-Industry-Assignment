@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { json, renderApp, stubApi } from '../test/fakeApi'
 
@@ -63,4 +64,38 @@ test('shows an error when the toys cannot be loaded', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Could not load toys: Server error',
   )
+})
+
+test('clicking a toy name opens its detail page', async () => {
+  stubApi({
+    'GET /auth/me': () => json(ME),
+    'GET /toys': () =>
+      json([
+        {
+          id: 7,
+          toy_code: 'TOY-0002',
+          name: 'Pixel Camp',
+          retail_price_cents: 3950,
+          units_per_year: 500,
+        },
+      ]),
+    'GET /toys/7': () =>
+      json({
+        id: 7,
+        toy_code: 'TOY-0002',
+        name: 'Pixel Camp',
+        retail_price_cents: 3950,
+        units_per_year: 500,
+        parts: [],
+      }),
+  })
+  renderApp('/toys')
+
+  await userEvent
+    .setup()
+    .click(await screen.findByRole('link', { name: 'Pixel Camp' }))
+
+  expect(
+    await screen.findByRole('heading', { name: 'TOY-0002 · Pixel Camp' }),
+  ).toBeInTheDocument()
 })
