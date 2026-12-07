@@ -8,11 +8,21 @@ that would reveal it exists; routes turn None into a 404.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from sqlalchemy import Select, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import BomLine, Factory, Part, PartSource, Supplier, Toy
+from app.models import (
+    BomLine,
+    Factory,
+    Part,
+    PartSource,
+    Supplier,
+    SupplierFlag,
+    Toy,
+)
 
 
 def list_toys(session: Session, finisher_id: str) -> Sequence[Toy]:
@@ -53,6 +63,7 @@ def get_toy_chain(session: Session, finisher_id: str, toy_id: int) -> Toy | None
 class SupplierRow:
     supplier: Supplier
     in_my_chain: bool  # Only ever about the caller's own toys.
+    flag: SupplierFlag | None  # Only ever the caller's own flag.
 
 
 def _chain_supplier_ids(finisher_id: str) -> Select[tuple[str]]:
@@ -76,15 +87,24 @@ def list_suppliers(
     """Suppliers in the Finisher's chain; with include_all, every supplier.
 
     "View all" exposes only supplier reference data (name, country). The
-    in_my_chain mark says nothing about other Finishers.
+    in_my_chain mark and the flag say nothing about other Finishers.
     """
     in_chain = Supplier.supplier_id.in_(_chain_supplier_ids(finisher_id))
-    query = select(Supplier, in_chain).order_by(Supplier.supplier_id)
+    query = (
+        select(Supplier, in_chain, SupplierFlag)
+        .outerjoin(
+            SupplierFlag,
+            # In the join condition, not a WHERE: unflagged suppliers stay.
+            (SupplierFlag.supplier_id == Supplier.supplier_id)
+            & (SupplierFlag.finisher_id == finisher_id),
+        )
+        .order_by(Supplier.supplier_id)
+    )
     if not include_all:
         query = query.where(in_chain)
     return [
-        SupplierRow(supplier=supplier, in_my_chain=bool(mine))
-        for supplier, mine in session.execute(query)
+        SupplierRow(supplier=supplier, in_my_chain=bool(mine), flag=flag)
+        for supplier, mine, flag in session.execute(query)
     ]
 
 
@@ -102,3 +122,58 @@ def get_supplier(
             Supplier.supplier_id.in_(_chain_supplier_ids(finisher_id)),
         )
     )
+
+
+def _get_flag(
+    session: Session, finisher_id: str, supplier_id: str
+) -> SupplierFlag | None:
+    return session.scalar(
+        select(SupplierFlag).where(
+            SupplierFlag.finisher_id == finisher_id,
+            SupplierFlag.supplier_id == supplier_id,
+        )
+    )
+
+
+def flag_supplier(
+    session: Session,
+    finisher_id: str,
+    supplier_id: str,
+    flagged_by: str,
+    note: str | None,
+) -> SupplierFlag | None:
+    """Flag a supplier in the Finisher's chain and commit; None if not in it.
+
+    Idempotent: an existing flag is returned unchanged, so a retry or a
+    double click is safe. Editing a flag is out of scope (Phase 10).
+    """
+    if get_supplier(session, finisher_id, supplier_id) is None:
+        return None
+    existing = _get_flag(session, finisher_id, supplier_id)
+    if existing is not None:
+        return existing
+    flag = SupplierFlag(
+        finisher_id=finisher_id,
+        supplier_id=supplier_id,
+        flagged_at=datetime.now(UTC),
+        flagged_by=flagged_by,
+        note=note,
+    )
+    session.add(flag)
+    try:
+        session.commit()
+    except IntegrityError:
+        # A concurrent request flagged it first: theirs is the flag.
+        session.rollback()
+        return _get_flag(session, finisher_id, supplier_id)
+    return flag
+
+
+def flags_by_supplier(session: Session, finisher_id: str) -> dict[str, SupplierFlag]:
+    """The Finisher's own flags, keyed by supplier ID."""
+    return {
+        flag.supplier_id: flag
+        for flag in session.scalars(
+            select(SupplierFlag).where(SupplierFlag.finisher_id == finisher_id)
+        )
+    }

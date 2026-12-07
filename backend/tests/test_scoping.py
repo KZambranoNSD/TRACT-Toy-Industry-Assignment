@@ -5,13 +5,16 @@ TOY-0002. SUP-004 is in FIN-002's chain only (tests/fixtures/README.md).
 """
 
 import inspect
+from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Toy
+from app.models import SupplierFlag, Toy
 from app.scoping import (
+    flag_supplier,
+    flags_by_supplier,
     get_supplier,
     get_toy,
     get_toy_chain,
@@ -117,6 +120,66 @@ def test_get_supplier_hides_suppliers_outside_own_chain(db, supplier_id):
     assert get_supplier(db, "FIN-001", supplier_id) is None
 
 
+def flag(db: Session, finisher_id: str, supplier_id: str, note: str | None = None):
+    email = f"{finisher_id.lower()}@tract.local"
+    return flag_supplier(db, finisher_id, supplier_id, email, note)
+
+
+def flag_count(db: Session) -> int:
+    return db.scalar(select(func.count()).select_from(SupplierFlag))
+
+
+def test_flag_supplier_stores_who_when_and_note(db):
+    before = datetime.now(UTC).replace(tzinfo=None)
+    created = flag(db, "FIN-001", "SUP-001", "Audit found minors")
+
+    db.expire_all()  # Read back from the database, not the session.
+    stored = flags_by_supplier(db, "FIN-001")["SUP-001"]
+    assert stored.id == created.id
+    assert stored.flagged_by == "fin-001@tract.local"
+    assert stored.note == "Audit found minors"
+    assert stored.flagged_at >= before  # Stored as naive UTC.
+
+
+def test_flag_supplier_twice_returns_first_flag_unchanged(db):
+    first = flag(db, "FIN-001", "SUP-001", "first")
+    second = flag(db, "FIN-001", "SUP-001", "second")
+
+    assert second.id == first.id
+    assert second.note == "first"
+    assert flag_count(db) == 1
+
+
+@pytest.mark.parametrize("supplier_id", ["SUP-004", "SUP-003", "SUP-999"])
+def test_flag_supplier_outside_own_chain_is_none_and_writes_nothing(db, supplier_id):
+    assert flag(db, "FIN-001", supplier_id) is None
+    assert flag_count(db) == 0
+
+
+def test_flags_are_per_finisher(db):
+    fin1 = flag(db, "FIN-001", "SUP-001", "FIN-001's reason")
+
+    assert flags_by_supplier(db, "FIN-002") == {}
+    fin2_row = list_suppliers(db, "FIN-002")[0]
+    assert fin2_row.supplier.supplier_id == "SUP-001"
+    assert fin2_row.flag is None
+
+    fin2 = flag(db, "FIN-002", "SUP-001")
+    assert fin2.id != fin1.id
+    assert fin2.note is None
+    assert flags_by_supplier(db, "FIN-001")["SUP-001"].note == "FIN-001's reason"
+
+
+def test_list_suppliers_rows_carry_the_callers_flag(db):
+    flag(db, "FIN-002", "SUP-004")
+
+    rows = {r.supplier.supplier_id: r.flag for r in list_suppliers(db, "FIN-002")}
+    assert rows["SUP-004"] is not None
+    assert rows["SUP-001"] is None
+    # View all keeps unflagged suppliers outside the chain.
+    assert len(list_suppliers(db, "FIN-002", include_all=True)) == 4
+
+
 def test_every_scoping_function_requires_finisher_id():
     for function in (
         list_toys,
@@ -124,6 +187,8 @@ def test_every_scoping_function_requires_finisher_id():
         get_toy_chain,
         list_suppliers,
         get_supplier,
+        flag_supplier,
+        flags_by_supplier,
     ):
         parameter = inspect.signature(function).parameters["finisher_id"]
         assert parameter.default is inspect.Parameter.empty, function.__name__
