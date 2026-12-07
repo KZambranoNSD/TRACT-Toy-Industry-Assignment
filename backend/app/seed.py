@@ -5,11 +5,13 @@ Any row that breaks a rule raises SeedError naming the file, line and rule.
 """
 
 import csv
+import re
+from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from app.models import Factory, Finisher, Supplier
+from app.models import Factory, Finisher, Part, PartSource, Supplier
 
 Row = dict[str, str]
 
@@ -24,7 +26,10 @@ HEADERS = {
         "city",
         "country",
     ],
+    "parts.csv": ["part_id", "part_name", "supplier_id", "factory_id", "unit_cost_usd"],
 }
+
+MONEY = re.compile(r"\d+(\.\d{1,2})?")
 
 
 class SeedError(Exception):
@@ -63,6 +68,19 @@ def required(file: str, line: int, row: Row, column: str) -> str:
 def optional(row: Row, column: str) -> str | None:
     """Empty values become NULL (Q3)."""
     return row[column].strip() or None
+
+
+def cents(file: str, line: int, row: Row, column: str) -> int:
+    """Money as integer cents: positive, at most 2 decimals, e.g. 4.4 -> 440 (Q8)."""
+    value = required(file, line, row, column)
+    if not MONEY.fullmatch(value):
+        raise SeedError(
+            file, line, f"{column} {value!r} is not money with <= 2 decimals"
+        )
+    amount = int(Decimal(value) * 100)
+    if amount <= 0:
+        raise SeedError(file, line, f"{column} must be positive")
+    return amount
 
 
 def check_unique(file: str, line: int, seen: set, key: object, what: str) -> None:
@@ -128,3 +146,45 @@ def load_factories(
             )
         )
     return supplier_of
+
+
+def load_parts(
+    session: Session, data_dir: Path, supplier_of: dict[str, str]
+) -> set[str]:
+    """One part per part_id, one part source per row (Q2). Returns the part IDs."""
+    file = "parts.csv"
+    names: dict[str, str] = {}
+    sources: set[tuple[str, str]] = set()
+    for line, row in read_csv(data_dir, file):
+        part_id = required(file, line, row, "part_id")
+        name = required(file, line, row, "part_name")
+        factory_id = required(file, line, row, "factory_id")
+        supplier_id = required(file, line, row, "supplier_id")
+
+        if factory_id not in supplier_of:
+            raise SeedError(file, line, f"unknown factory_id {factory_id}")
+        # supplier_id is not stored; it must agree with the factory's supplier.
+        if supplier_of[factory_id] != supplier_id:
+            raise SeedError(
+                file,
+                line,
+                f"supplier_id {supplier_id} differs from factory {factory_id}'s "
+                f"supplier {supplier_of[factory_id]}",
+            )
+        if part_id in names and names[part_id] != name:
+            raise SeedError(
+                file, line, f"part {part_id} named {name!r}, earlier {names[part_id]!r}"
+            )
+        check_unique(file, line, sources, (part_id, factory_id), "part source")
+
+        if part_id not in names:
+            names[part_id] = name
+            session.add(Part(part_id=part_id, name=name))
+        session.add(
+            PartSource(
+                part_id=part_id,
+                factory_id=factory_id,
+                unit_cost_cents=cents(file, line, row, "unit_cost_usd"),
+            )
+        )
+    return set(names)
