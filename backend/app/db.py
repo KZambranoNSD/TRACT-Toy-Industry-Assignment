@@ -1,5 +1,7 @@
+from collections.abc import Iterator
+
 from sqlalchemy import Engine, create_engine, event
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
 
@@ -35,3 +37,9 @@ def _begin_sqlite_transaction(connection) -> None:
 
 engine = make_engine(settings.database_url)
 SessionLocal = sessionmaker(bind=engine)
+
+
+def get_session() -> Iterator[Session]:
+    """FastAPI dependency: one session per request, closed afterwards."""
+    with SessionLocal() as session:
+        yield session

@@ -4,7 +4,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import Base, make_engine
-from app.models import BomLine, Factory, Finisher, Part, PartSource, Supplier, Toy
+from app.models import (
+    BomLine,
+    Factory,
+    Finisher,
+    Part,
+    PartSource,
+    Supplier,
+    Toy,
+    User,
+)
 
 
 @pytest.fixture
@@ -31,7 +40,7 @@ def make_toy(**overrides) -> Toy:
     return Toy(**(fields | overrides))
 
 
-def test_create_all_creates_the_seven_tables(engine):
+def test_create_all_creates_all_tables(engine):
     assert set(inspect(engine).get_table_names()) == {
         "finisher",
         "supplier",
@@ -40,6 +49,7 @@ def test_create_all_creates_the_seven_tables(engine):
         "part_source",
         "toy",
         "bom_line",
+        "user",
     }
 
 
@@ -105,3 +115,23 @@ def test_relationships_walk_from_toy_to_supplier(engine):
         assert line.quantity == 4
         assert line.part.sources[0].factory.supplier.supplier_id == "SUP-001"
         assert toy.finisher.finisher_id == "FIN-001"
+
+
+def make_user(**overrides) -> User:
+    fields = dict(email="fin-001@tract.local", finisher_id="FIN-001", password_hash="x")
+    return User(**(fields | overrides))
+
+
+def test_duplicate_user_email_rejected(engine):
+    with Session(engine) as session:
+        add_finisher(session)
+        session.add_all([make_user(), make_user()])
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+
+def test_user_without_known_finisher_rejected(engine):
+    with Session(engine) as session:
+        session.add(make_user(finisher_id="FIN-999"))
+        with pytest.raises(IntegrityError):
+            session.commit()

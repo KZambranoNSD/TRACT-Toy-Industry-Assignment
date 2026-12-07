@@ -2,9 +2,12 @@ import shutil
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.db import Base, make_engine
+from app.db import Base, get_session, make_engine
+from app.main import app
+from app.seed import seed
 
 VALID_DIR = Path(__file__).parent / "fixtures" / "valid"
 
@@ -40,3 +43,32 @@ def broken_copy(tmp_path):
         return target
 
     return make
+
+
+@pytest.fixture(scope="session")
+def seeded_template(tmp_path_factory) -> Path:
+    """The valid fixtures seeded once; scrypt makes seeding too slow per test."""
+    path = tmp_path_factory.mktemp("seeded") / "template.db"
+    seed(VALID_DIR, make_engine(f"sqlite:///{path}"))
+    return path
+
+
+@pytest.fixture
+def seeded_engine(seeded_template, tmp_path):
+    """A fresh copy of the seeded database for each test."""
+    path = tmp_path / "seeded.db"
+    shutil.copy(seeded_template, path)
+    return make_engine(f"sqlite:///{path}")
+
+
+@pytest.fixture
+def client(seeded_engine):
+    """A TestClient whose requests use the seeded test database."""
+
+    def get_test_session():
+        with Session(seeded_engine) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = get_test_session
+    yield TestClient(app)
+    app.dependency_overrides.clear()

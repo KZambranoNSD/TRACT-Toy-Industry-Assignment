@@ -13,9 +13,19 @@ from pathlib import Path
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
+from app.auth import hash_password
 from app.config import settings
 from app.db import Base, engine
-from app.models import BomLine, Factory, Finisher, Part, PartSource, Supplier, Toy
+from app.models import (
+    BomLine,
+    Factory,
+    Finisher,
+    Part,
+    PartSource,
+    Supplier,
+    Toy,
+    User,
+)
 
 Row = dict[str, str]
 
@@ -123,6 +133,23 @@ def load_finishers(session: Session, data_dir: Path) -> set[str]:
             )
         )
     return ids
+
+
+def user_email(finisher_id: str) -> str:
+    """The seeded login for a Finisher, e.g. FIN-001 -> fin-001@tract.local."""
+    return f"{finisher_id.lower()}@tract.local"
+
+
+def load_users(session: Session, finisher_ids: set[str], password: str) -> None:
+    """One user per Finisher, all with the seed password (specs/2026-12-07-auth)."""
+    for finisher_id in sorted(finisher_ids):
+        session.add(
+            User(
+                email=user_email(finisher_id),
+                finisher_id=finisher_id,
+                password_hash=hash_password(password),
+            )
+        )
 
 
 def load_suppliers(session: Session, data_dir: Path) -> set[str]:
@@ -261,7 +288,16 @@ def load_bom(
             session.add(BomLine(toy_id=toy.id, part_id=part_id, quantity=quantity))
 
 
-TABLES = ["finisher", "supplier", "factory", "part", "part_source", "toy", "bom_line"]
+TABLES = [
+    "finisher",
+    "user",
+    "supplier",
+    "factory",
+    "part",
+    "part_source",
+    "toy",
+    "bom_line",
+]
 
 
 def seed(data_dir: Path, engine: Engine) -> dict[str, int]:
@@ -274,6 +310,7 @@ def seed(data_dir: Path, engine: Engine) -> dict[str, int]:
         Base.metadata.create_all(connection)
         with Session(bind=connection) as session:
             finisher_ids = load_finishers(session, data_dir)
+            load_users(session, finisher_ids, settings.seed_password)
             supplier_ids = load_suppliers(session, data_dir)
             supplier_of = load_factories(session, data_dir, supplier_ids)
             part_ids = load_parts(session, data_dir, supplier_of)

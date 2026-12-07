@@ -2,15 +2,18 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 import app.seed
-from app.models import Toy
+from app.auth import verify_password
+from app.models import Toy, User
 from app.seed import SeedError, seed
 
 REAL_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 FIXTURE_COUNTS = {
     "finisher": 2,
+    "user": 2,
     "supplier": 3,
     "factory": 4,
     "part": 3,
@@ -22,6 +25,7 @@ FIXTURE_COUNTS = {
 # From specs/2026-12-07-data-discovery/schema.md.
 REAL_COUNTS = {
     "finisher": 8,
+    "user": 8,
     "supplier": 50,
     "factory": 232,
     "part": 400,
@@ -81,3 +85,18 @@ def test_main_reports_failure(engine, broken_copy, monkeypatch, capsys):
 def test_real_data_counts(engine):
     assert seed(REAL_DATA_DIR, engine) == REAL_COUNTS
     assert seed(REAL_DATA_DIR, engine) == REAL_COUNTS
+
+
+def test_seed_creates_one_user_per_finisher(engine, valid_dir, monkeypatch):
+    monkeypatch.setattr(app.seed.settings, "seed_password", "s3cret-pass")
+    seed(valid_dir, engine)
+
+    with Session(engine) as session:
+        users = session.scalars(select(User).order_by(User.email)).all()
+        assert [(u.email, u.finisher_id) for u in users] == [
+            ("fin-001@tract.local", "FIN-001"),
+            ("fin-002@tract.local", "FIN-002"),
+        ]
+        for user in users:
+            assert "s3cret-pass" not in user.password_hash
+            assert verify_password("s3cret-pass", user.password_hash)

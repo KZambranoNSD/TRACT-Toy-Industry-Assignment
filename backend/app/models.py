@@ -17,6 +17,22 @@ class Finisher(Base):
     hq_country: Mapped[str]
 
     toys: Mapped[list["Toy"]] = relationship(back_populates="finisher")
+    users: Mapped[list["User"]] = relationship(back_populates="finisher")
+
+
+class User(Base):
+    """A login. Belongs to exactly one Finisher (specs/2026-12-07-auth)."""
+
+    __tablename__ = "user"
+
+    user_id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(unique=True)
+    finisher_id: Mapped[str] = mapped_column(
+        ForeignKey("finisher.finisher_id"), index=True
+    )
+    password_hash: Mapped[str]  # scrypt$n$r$p$salt$hash, never plain text.
+
+    finisher: Mapped[Finisher] = relationship(back_populates="users")
 
 
 class Supplier(Base):
