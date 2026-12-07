@@ -1,13 +1,24 @@
-import { Route, Routes } from 'react-router-dom'
-import HealthStatus from './components/HealthStatus'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import AuthProvider from './auth/AuthProvider'
+import RequireAuth from './auth/RequireAuth'
+import Layout from './components/Layout'
+import LoginPage from './pages/LoginPage'
+import SuppliersPage from './pages/SuppliersPage'
+import ToysPage from './pages/ToysPage'
 
 export default function App() {
   return (
-    <>
-      <h1>TRACT</h1>
+    <AuthProvider>
       <Routes>
-        <Route path="/" element={<HealthStatus />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<RequireAuth />}>
+          <Route element={<Layout />}>
+            <Route path="/toys" element={<ToysPage />} />
+            <Route path="/suppliers" element={<SuppliersPage />} />
+          </Route>
+        </Route>
+        <Route path="*" element={<Navigate to="/toys" replace />} />
       </Routes>
-    </>
+    </AuthProvider>
   )
 }
