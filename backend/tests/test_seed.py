@@ -133,6 +133,17 @@ def test_reseed_removes_flags_and_reports_them(engine, valid_dir):
     assert report.counts["supplier_flag"] == 0
 
 
+def test_main_reports_removed_flags(engine, valid_dir, monkeypatch, capsys):
+    monkeypatch.setattr(app.seed, "engine", engine)
+    monkeypatch.setattr(app.seed.settings, "data_dir", valid_dir)
+    seed(valid_dir, engine)
+    add_flag(engine)
+
+    assert app.seed.main() == 0
+    out = capsys.readouterr().out
+    assert "Removed 1 flag (a reseed resets all flags)" in out
+
+
 def test_failed_seed_keeps_flags(engine, valid_dir, broken_copy):
     seed(valid_dir, engine)
     add_flag(engine)

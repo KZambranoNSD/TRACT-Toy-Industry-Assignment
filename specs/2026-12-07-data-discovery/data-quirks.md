@@ -133,7 +133,7 @@ No dangling references anywhere.
 
 1 of 50 suppliers, `SUP-038`, has no factory in `factories.csv` and no part in `parts.csv`. It is a valid row, but it can never be traced to a toy: flagging it would show zero affected toys. The other 49 suppliers have both.
 
-Resolution: keep SUP-038. It can be flagged like any supplier; its affected-toys list is simply empty.
+Resolution: keep SUP-038. It is listed under "Show all suppliers", but it cannot be flagged: a Finisher flags only suppliers in its own chain (Phase 8 decision, `specs/2026-12-07-flag-supplier/`), and SUP-038 is in no chain, so the flag endpoint answers 404.
 
 ### Q5: factories with no parts
 

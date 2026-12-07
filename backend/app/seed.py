@@ -351,7 +351,8 @@ def main() -> int:
         print(f"Import failed, nothing was written: {error}", file=sys.stderr)
         return 1
     print(f"Seeded {settings.database_url} from {settings.data_dir}")
-    print(f"  Removed {report.removed_flags} flags (a reseed resets all flags)")
+    flags = "flag" if report.removed_flags == 1 else "flags"
+    print(f"  Removed {report.removed_flags} {flags} (a reseed resets all flags)")
     for table, count in report.counts.items():
         print(f"  {table:<13} {count:>6}")
     return 0

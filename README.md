@@ -104,7 +104,7 @@ uv sync
 uv run python -m app.seed
 ```
 
-This creates `backend/tract.db` and prints a row count per table. Re-running it drops and reloads everything, giving the same counts. If any row breaks an import rule, it stops with the file, line and rule, and leaves the database unchanged. Override the paths with `TRACT_DATA_DIR` and `TRACT_DATABASE_URL`. How the data is cleaned is documented in `specs/2026-12-07-data-discovery/`.
+This creates `backend/tract.db` and prints a row count per table. Re-running it drops and reloads everything, giving the same counts. **A reseed also removes every supplier flag**: it reports how many it removed, e.g. `Removed 1 flag`. If any row breaks an import rule, it stops with the file, line and rule, and leaves the database unchanged. Override the paths with `TRACT_DATA_DIR` and `TRACT_DATABASE_URL`. How the data is cleaned is documented in `specs/2026-12-07-data-discovery/`.
 
 ### Run the backend
 
@@ -126,7 +126,11 @@ TOKEN=$(curl -s -X POST localhost:8000/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"fin-001@tract.local","password":"fairtoy-dev"}' | jq -r .access_token)
 curl -s localhost:8000/auth/me -H "Authorization: Bearer $TOKEN"
+curl -s -X PUT localhost:8000/suppliers/SUP-004/flag -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"note":"Audit found minors"}'
 ```
+
+`PUT /suppliers/{id}/flag` answers 404 for a supplier outside your toys' chain, the same as for an unknown one.
 
 Tokens are signed JWTs (HS256) valid for 60 minutes. Anywhere other than your own machine, set these before seeding and starting the API:
 
@@ -155,7 +159,8 @@ The app runs at http://localhost:5173. To point it at a different API, copy `.en
 2. **Toys** lists your Finisher's toys: code, name, retail price and units per year. You only ever see your own Finisher's toys; the API enforces this, not the page.
 3. Click a toy's name for its **detail page**: every part with its quantity, where each part is made (factory, city, country) and for which supplier. A part made by two suppliers shows both. Below that, the suppliers this toy depends on, with how many of its parts each one supplies. Another Finisher's toy shows "Toy not found", even by direct URL.
 4. **Suppliers** lists the suppliers that make parts for your toys. Check **Show all suppliers** to see every supplier; those not used in your toys are marked "Not in your toys".
-5. **Log out** in the header ends the session. The login is kept for the browser tab (`sessionStorage`): it survives a refresh and ends when the tab closes. When the token expires (after 60 minutes), the next request sends you back to the login page.
+5. **Flag a supplier** found to use child labor: on **Suppliers**, click **Flag** on its row, add an optional note (up to 500 characters) and click **Confirm**. The row then shows "Flagged" with the date, who flagged it and the note, and the toy detail pages mark that supplier "Flagged" too. Flags belong to your Finisher: another Finisher using the same supplier does not see your flag and can flag it separately. You can only flag suppliers used in your toys, so suppliers marked "Not in your toys" have no Flag button. Flagging again keeps the first flag; unflagging comes in a later phase. A reseed removes all flags.
+6. **Log out** in the header ends the session. The login is kept for the browser tab (`sessionStorage`): it survives a refresh and ends when the tab closes. When the token expires (after 60 minutes), the next request sends you back to the login page.
 
 ### Tests and checks
 
