@@ -276,6 +276,9 @@ test('after flagging, the Affected toys page shows the new toy without a reload'
         alternatives: [],
       },
     ],
+    status: 'orders_halted',
+    status_updated_at: null,
+    status_updated_by: null,
   }
   const fetchMock = stubApi({
     'GET /auth/me': () => json(ME),
