@@ -31,9 +31,9 @@ Extras we commit to:
 ## Out of scope
 
 - Deployment and infrastructure
-- Real-time updates, websockets, streaming
-- Alerting, email, notifications
-- Sign up, password reset, roles, third-party identity providers
+- Real-time updates, websockets, streaming (Would be a must for a real life scenario)
+- Alerting, email, notifications (Would be a must for a real life scenario)
+- Sign up, password reset, roles, third-party identity providers (We keep it to already existing, seeded users)
 - Retailer and Basic Materials views
 
 ## Principles

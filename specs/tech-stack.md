@@ -30,6 +30,25 @@ Chosen to be small, zero-infrastructure, and easy to defend.
 - **Frontend tests:** Vitest + Testing Library
 - **Lint/format:** ruff (Python), ESLint + Prettier (frontend)
 
+## Python workflow (uv)
+
+uv manages the interpreter, virtual environment, dependencies and command running. No manual `venv` or `pip`.
+
+```bash
+cd backend
+uv init --app                      # once: creates pyproject.toml
+uv add fastapi "uvicorn[standard]" sqlalchemy pydantic
+uv add --dev pytest httpx ruff     # dev-only tools
+uv sync                            # install exactly what uv.lock says
+uv run uvicorn app.main:app --reload
+uv run pytest
+uv run ruff check . && uv run ruff format .
+```
+
+- `pyproject.toml` and `uv.lock` are committed; `.venv/` is not.
+- Always run tools through `uv run` so they use the locked environment.
+- Optional: type checking with `ty` (Astral, beta); swap for `pyright` if it proves unstable.
+
 ## Layout
 
 ```
