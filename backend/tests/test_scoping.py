@@ -11,7 +11,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Toy
-from app.scoping import get_supplier, get_toy, list_suppliers, list_toys
+from app.scoping import (
+    get_supplier,
+    get_toy,
+    get_toy_chain,
+    list_suppliers,
+    list_toys,
+)
 
 
 @pytest.fixture
@@ -112,6 +118,12 @@ def test_get_supplier_hides_suppliers_outside_own_chain(db, supplier_id):
 
 
 def test_every_scoping_function_requires_finisher_id():
-    for function in (list_toys, get_toy, list_suppliers, get_supplier):
+    for function in (
+        list_toys,
+        get_toy,
+        get_toy_chain,
+        list_suppliers,
+        get_supplier,
+    ):
         parameter = inspect.signature(function).parameters["finisher_id"]
         assert parameter.default is inspect.Parameter.empty, function.__name__

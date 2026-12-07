@@ -10,9 +10,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import Select, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from app.models import BomLine, Factory, PartSource, Supplier, Toy
+from app.models import BomLine, Factory, Part, PartSource, Supplier, Toy
 
 
 def list_toys(session: Session, finisher_id: str) -> Sequence[Toy]:
@@ -26,6 +26,26 @@ def get_toy(session: Session, finisher_id: str, toy_id: int) -> Toy | None:
     """One of the Finisher's toy records, or None if missing or not theirs."""
     return session.scalar(
         select(Toy).where(Toy.id == toy_id, Toy.finisher_id == finisher_id)
+    )
+
+
+def get_toy_chain(session: Session, finisher_id: str, toy_id: int) -> Toy | None:
+    """One of the Finisher's toys with its full chain loaded, or None.
+
+    toy -> bom_lines (quantity) -> part -> sources -> factory -> supplier.
+    The scope is checked on the toy; everything else is reached from it.
+    selectinload keeps this to one query per level, however many parts.
+    """
+    return session.scalar(
+        select(Toy)
+        .where(Toy.id == toy_id, Toy.finisher_id == finisher_id)
+        .options(
+            selectinload(Toy.bom_lines)
+            .selectinload(BomLine.part)
+            .selectinload(Part.sources)
+            .selectinload(PartSource.factory)
+            .selectinload(Factory.supplier)
+        )
     )
 
 
