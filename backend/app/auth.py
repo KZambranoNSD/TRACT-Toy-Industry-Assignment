@@ -6,6 +6,13 @@ Decisions are in specs/2026-12-07-auth/requirements.md.
 import hashlib
 import hmac
 import secrets
+from datetime import UTC, datetime, timedelta
+
+import jwt
+
+from app.config import settings
+
+JWT_ALGORITHM = "HS256"
 
 # scrypt cost parameters, OWASP's recommended minimum (N=2^17, r=8, p=1).
 # They are stored with each hash, so they can be raised later without
@@ -40,3 +47,28 @@ def verify_password(password: str, stored: str) -> bool:
     except ValueError:
         return False
     return hmac.compare_digest(candidate, bytes.fromhex(digest))
+
+
+class AuthError(Exception):
+    """A token is missing, malformed, wrongly signed, expired or incomplete."""
+
+
+def create_access_token(user_id: int) -> str:
+    """Sign a token whose subject is the user id, valid for token_ttl_minutes."""
+    expires = datetime.now(UTC) + timedelta(minutes=settings.token_ttl_minutes)
+    claims = {"sub": str(user_id), "exp": expires}
+    return jwt.encode(claims, settings.jwt_secret, algorithm=JWT_ALGORITHM)
+
+
+def decode_access_token(token: str) -> int:
+    """Return the user id in a valid token, or raise AuthError."""
+    try:
+        claims = jwt.decode(
+            token,
+            settings.jwt_secret,
+            algorithms=[JWT_ALGORITHM],  # Pinned: never trust the token's header.
+            options={"require": ["sub", "exp"]},
+        )
+        return int(claims["sub"])
+    except (jwt.InvalidTokenError, ValueError) as error:
+        raise AuthError(str(error)) from error
