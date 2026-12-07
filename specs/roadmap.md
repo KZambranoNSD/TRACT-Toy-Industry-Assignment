@@ -16,3 +16,12 @@ Small vertical slices, in order. Each phase ends with something demoable and tes
 | 10 | **Unflag and recall status:** unflag, plus order-halt and recall state per affected toy | Status changes are persisted and reflected in the trace view |
 | 11 | **Exposure summary:** counts of affected toys, parts, and suppliers | Dashboard numbers match the trace view |
 | 12 | **Search, filter, polish:** toy and supplier search, flagged filter, README setup and architecture sections | A fresh clone can be set up from the README alone |
+
+## Open decisions carried forward
+
+Raised in earlier phases; the named phase must settle each in its spec.
+
+- **Phase 8: reseed vs. flags.** The seed drops and reloads every table (Phase 3). Once flags exist, a reseed would wipe them: keep flag tables out of the reseed, or accept and document the reset.
+- **Phase 8: can SUP-038 be flagged?** `data-quirks.md` Q4 says yes; the Phase 5 rule (act only on suppliers in your own chain, via `get_supplier`) means no Finisher can.
+- **Phase 8: prove "cannot modify" over HTTP.** Phase 5 covered writes only through `get_supplier`; the flag endpoint is the first write and needs its cross-Finisher test.
+- **Phase 12: README architecture section.** Still a placeholder; reviewers read it, so it must not be squeezed out.
