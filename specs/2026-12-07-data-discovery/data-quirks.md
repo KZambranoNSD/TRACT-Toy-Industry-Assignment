@@ -2,7 +2,7 @@
 
 Findings from inspecting the six source CSVs in `data/` (gitignored). Row counts exclude the header. Each finding has a count and an example. Resolution rules are added in plan group 4; until then they read "TBD".
 
-Status: group 1 (structure and keys) done. Relationships (group 2), duplicates and formats (group 3), and resolution rules (group 4) are pending.
+Status: group 1 (structure and keys) and group 2 (relationships and orphans) done. Duplicates and formats (group 3) and resolution rules (group 4) are pending.
 
 ## Structural summary
 
@@ -30,6 +30,10 @@ All six files share the same basic shape, so there is nothing to special-case wh
 | Q1 | `toys.csv` | `toy_id` repeated with conflicting data | 5 keys, 5 extra rows | TBD |
 | Q2 | `parts.csv` | `part_id` repeated with conflicting data | 22 keys, 22 extra rows | TBD |
 | Q3 | `factories.csv` | Empty `address_line` and `city` | 6 rows | TBD |
+| Q4 | `suppliers.csv` | Supplier with no factories and no parts (SUP-038) | 1 supplier | TBD |
+| Q5 | `factories.csv` | Factories that no part references | 46 of 232 | TBD |
+
+Group 2 also quantified how far Q1 and Q2 reach into the bill of materials (see Relationships).
 
 ## finishers.csv
 
@@ -96,3 +100,41 @@ Resolution: TBD.
 Columns: `toy_id`, `part_id`, `quantity`. 10463 rows, 10463 distinct `(toy_id, part_id)` pairs, so no repeated pairs. References 300 distinct toys and 400 distinct parts. `quantity` is always an integer from 1 to 12 (12 distinct values), never empty, zero or negative.
 
 No quirks found at the structural level. Whether the referenced toys and parts exist is checked in group 2; note that the bill of materials references the 300 distinct IDs that Q1 and Q2 make ambiguous.
+
+## Relationships (group 2)
+
+Checked every reference by looking each foreign key up in the referenced file's set of IDs (the duplicated keys of Q1 and Q2 still resolve, since the ID exists).
+
+| Reference | Rows checked | Unresolved |
+| --- | --- | --- |
+| `toys.finisher_id` to `finishers` | 305 | 0 |
+| `factories.supplier_id` to `suppliers` | 232 | 0 |
+| `parts.supplier_id` to `suppliers` | 422 | 0 |
+| `parts.factory_id` to `factories` | 422 | 0 |
+| `bill_of_materials.toy_id` to `toys` | 10463 | 0 |
+| `bill_of_materials.part_id` to `parts` | 10463 | 0 |
+
+No dangling references anywhere.
+
+**Part, factory and supplier agree.** For all 422 `parts` rows, the factory's `supplier_id` equals the part's `supplier_id` (0 mismatches). Factory names also start with their supplier's name in all 232 rows (e.g. "Orient Components — Bien Hoa Plant" for Orient Components). So `part -> factory -> supplier` is consistent, and a part's `supplier_id` is redundant with its factory's supplier. The consistency holds for both rows of each Q2 duplicate, which means each duplicate pair is a different supplier, not a bad factory link.
+
+**Coverage.** Every finisher has at least one toy. Every toy has parts (18 to 50 per toy) and every part is used by at least one toy, so there are no toys without parts and no unused parts.
+
+### Q4: supplier with no factories and no parts
+
+1 of 50 suppliers, `SUP-038`, has no factory in `factories.csv` and no part in `parts.csv`. It is a valid row, but it can never be traced to a toy: flagging it would show zero affected toys. The other 49 suppliers have both.
+
+Resolution: TBD.
+
+### Q5: factories with no parts
+
+46 of the 232 factories are not referenced by any row in `parts.csv` (186 distinct factories are). They are valid rows and every one belongs to a known supplier. A flagged supplier's factories are still shown in the relation view, but some factories will list no parts.
+
+Resolution: TBD.
+
+### Reach of Q1 and Q2 into the bill of materials
+
+The bill of materials references toys and parts by ID alone, so it cannot say which of the two duplicate rows it means.
+
+- Q1: all 5 duplicated toys are used in the bill of materials, in 185 rows. Each of these toys has two different Finishers on record, so which Finisher owns those parts lists is undefined.
+- Q2: 576 bill-of-materials rows reference one of the 22 duplicated parts, and 269 of the 300 toys use at least one of them. So the Q2 decision (which supplier a part belongs to) changes the trace for nearly 90% of toys, and has to be settled in group 4 before the schema is final.
