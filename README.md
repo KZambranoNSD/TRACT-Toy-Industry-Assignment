@@ -147,13 +147,20 @@ npm install
 npm run dev
 ```
 
-The app runs at http://localhost:5173 and shows the backend health status. To point it at a different API, copy `.env.example` to `.env` and set `VITE_API_URL`.
+The app runs at http://localhost:5173. To point it at a different API, copy `.env.example` to `.env` and set `VITE_API_URL`.
+
+### Use the app
+
+1. Open http://localhost:5173 and log in with a dev user, e.g. `fin-001@tract.local` / `fairtoy-dev`.
+2. **Toys** lists your Finisher's toys: code, name, retail price and units per year. You only ever see your own Finisher's toys; the API enforces this, not the page.
+3. **Suppliers** lists the suppliers that make parts for your toys. Check **Show all suppliers** to see every supplier; those not used in your toys are marked "Not in your toys".
+4. **Log out** in the header ends the session. The login is kept for the browser tab (`sessionStorage`): it survives a refresh and ends when the tab closes. When the token expires (after 60 minutes), the next request sends you back to the login page.
 
 ### Tests and checks
 
 ```bash
 cd backend && uv run pytest && uv run ruff check . && uv run ruff format --check .
-cd frontend && npm test -- --run && npm run lint && npm run format:check
+cd frontend && npm test -- --run && npm run lint && npm run format:check && npm run build
 ```
 
 ## Architecture and Decisions
