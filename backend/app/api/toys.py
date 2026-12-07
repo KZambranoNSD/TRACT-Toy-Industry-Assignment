@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
+from app.api.suppliers import FlagOut, flag_out
 from app.auth import CurrentFinisherId
 from app.db import get_session
-from app.models import PartSource, Toy
-from app.scoping import get_toy_chain, list_toys
+from app.models import PartSource, SupplierFlag, Toy
+from app.scoping import flags_by_supplier, get_toy_chain, list_toys
 
 router = APIRouter(tags=["toys"])
 
@@ -33,6 +34,7 @@ class SupplierRefOut(BaseModel):
     supplier_id: str
     name: str
     hq_country: str
+    flag: FlagOut | None  # Only ever the caller's own flag.
 
 
 class SourceOut(BaseModel):
@@ -52,7 +54,7 @@ class ToyDetailOut(ToyOut):
     parts: list[PartOut]
 
 
-def _source_out(source: PartSource) -> SourceOut:
+def _source_out(source: PartSource, flags: dict[str, SupplierFlag]) -> SourceOut:
     factory, supplier = source.factory, source.factory.supplier
     return SourceOut(
         unit_cost_cents=source.unit_cost_cents,
@@ -66,19 +68,23 @@ def _source_out(source: PartSource) -> SourceOut:
             supplier_id=supplier.supplier_id,
             name=supplier.name,
             hq_country=supplier.hq_country,
+            flag=flag_out(flags.get(supplier.supplier_id)),
         ),
     )
 
 
-def _detail_out(toy: Toy) -> ToyDetailOut:
-    """The chain as nested output: parts by part_id, sources by factory_id."""
+def _detail_out(toy: Toy, flags: dict[str, SupplierFlag]) -> ToyDetailOut:
+    """The chain as nested output: parts by part_id, sources by factory_id.
+
+    flags are the caller's own, keyed by supplier ID.
+    """
     parts = [
         PartOut(
             part_id=line.part.part_id,
             name=line.part.name,
             quantity=line.quantity,
             sources=[
-                _source_out(source)
+                _source_out(source, flags)
                 for source in sorted(line.part.sources, key=lambda s: s.factory_id)
             ],
         )
@@ -111,4 +117,4 @@ def get_toy_detail(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Toy not found"
         )
-    return _detail_out(toy)
+    return _detail_out(toy, flags_by_supplier(session, finisher_id))

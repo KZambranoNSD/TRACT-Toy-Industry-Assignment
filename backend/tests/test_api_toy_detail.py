@@ -56,6 +56,7 @@ def test_returns_the_full_chain(client, finisher_headers, seeded_engine):
                 "supplier_id": "SUP-001",
                 "name": "Orient Components",
                 "hq_country": "Poland",
+                "flag": None,
             },
         },
         {
@@ -70,6 +71,7 @@ def test_returns_the_full_chain(client, finisher_headers, seeded_engine):
                 "supplier_id": "SUP-002",
                 "name": "Keyuan Works",
                 "hq_country": "India",
+                "flag": None,
             },
         },
     ]
