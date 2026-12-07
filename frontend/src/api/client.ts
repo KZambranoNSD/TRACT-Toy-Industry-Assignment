@@ -117,6 +117,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     throw new ApiError(response.status, await errorMessage(response))
   }
+  // 204 No Content (e.g. unflag) has no body to parse.
+  if (response.status === 204) return undefined as T
   return response.json()
 }
 
@@ -169,5 +171,15 @@ export function flagSupplier(
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ note: note.trim() || null }),
+  })
+}
+
+/**
+ * Unflag a supplier you flagged. Toys no longer affected by any of your flags
+ * lose their recall status.
+ */
+export function unflagSupplier(supplierId: string): Promise<void> {
+  return request(`/suppliers/${encodeURIComponent(supplierId)}/flag`, {
+    method: 'DELETE',
   })
 }
