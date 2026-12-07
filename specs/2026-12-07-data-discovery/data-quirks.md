@@ -2,7 +2,7 @@
 
 Findings from inspecting the six source CSVs in `data/` (gitignored). Row counts exclude the header. Each finding has a count and an example. Resolution rules are added in plan group 4; until then they read "TBD".
 
-Status: group 1 (structure and keys) and group 2 (relationships and orphans) done. Duplicates and formats (group 3) and resolution rules (group 4) are pending.
+Status: groups 1 to 3 (structure and keys, relationships and orphans, duplicates and formats) done. Resolution rules (group 4) are pending.
 
 ## Structural summary
 
@@ -32,8 +32,11 @@ All six files share the same basic shape, so there is nothing to special-case wh
 | Q3 | `factories.csv` | Empty `address_line` and `city` | 6 rows | TBD |
 | Q4 | `suppliers.csv` | Supplier with no factories and no parts (SUP-038) | 1 supplier | TBD |
 | Q5 | `factories.csv` | Factories that no part references | 46 of 232 | TBD |
+| Q6 | `factories.csv` | Factory names shared by different factory IDs | 26 names, 53 rows | TBD |
+| Q7 | `parts.csv` | Same part name, supplier and factory under different `part_id` | 21 groups | TBD |
+| Q8 | `toys.csv`, `parts.csv` | Prices and costs written without trailing zeros | 34 prices, 48 costs | TBD |
 
-Group 2 also quantified how far Q1 and Q2 reach into the bill of materials (see Relationships).
+Group 2 also quantified how far Q1 and Q2 reach into the bill of materials (see Relationships). Group 3 characterizes them further (see Duplicates and formats).
 
 ## finishers.csv
 
@@ -138,3 +141,55 @@ The bill of materials references toys and parts by ID alone, so it cannot say wh
 
 - Q1: all 5 duplicated toys are used in the bill of materials, in 185 rows. Each of these toys has two different Finishers on record, so which Finisher owns those parts lists is undefined.
 - Q2: 576 bill-of-materials rows reference one of the 22 duplicated parts, and 269 of the 300 toys use at least one of them. So the Q2 decision (which supplier a part belongs to) changes the trace for nearly 90% of toys, and has to be settled in group 4 before the schema is final.
+
+## Duplicates and formats (group 3)
+
+### Repeated keys (Q1, Q2) in detail
+
+- Q1 (`toys.csv`): in all 5 pairs the `toy_name` is identical and the `finisher_id` always differs. The pairs: TOY-0092 (FIN-001, FIN-004), TOY-0036 (FIN-008, FIN-004), TOY-0028 (FIN-008, FIN-004), TOY-0270 (FIN-008, FIN-002), TOY-0108 (FIN-007, FIN-006). `retail_price_usd` and `units_per_year` also differ.
+- Q2 (`parts.csv`): in all 22 pairs the `part_name` is identical, while `supplier_id` and `factory_id` always differ. `unit_cost_usd` differs by 0.01 to 1.31. No pair is an exact duplicate row.
+
+So these are not byte-for-byte duplicates that can be dropped safely. Each pair holds two plausible but conflicting records for one ID.
+
+### Names across distinct IDs
+
+Compared names after case-folding and stripping punctuation and accents, to catch near-matches as well as exact ones.
+
+| File | Name column | Collisions across distinct IDs |
+| --- | --- | --- |
+| `finishers.csv` | `finisher_name` | 0 |
+| `suppliers.csv` | `supplier_name` | 0 |
+| `toys.csv` | `toy_name` | 0 (outside the Q1 pairs) |
+| `factories.csv` | `factory_name` | **26 names** (see Q6) |
+
+Exact and normalized comparisons found the same sets, so there is no case or whitespace variation hiding duplicates.
+
+### Q6: factory names shared by different factory IDs
+
+26 factory names occur more than once (25 appear twice, 1 appears three times), covering 53 of 232 rows. Examples: `Everstar Group — Penang Plant` is both FAC-0012 and FAC-0014; `Aequs Works — Katowice Plant` is FAC-0018 and FAC-0019. No two factories share an address, and the addresses in the pairs differ (e.g. FAC-0012 `269 Lorong Kilang` vs FAC-0014 `159 Lorong Kilang`), so these look like separate plants that happen to share a name. 41 of the 53 rows are referenced by parts, so both factories of a pair carry parts. 2 of the 53 rows are among the empty-address factories of Q3, so they cannot be told apart by address.
+
+The name is therefore not an identifier. Anything that displays a factory should also show its ID or address.
+
+Resolution: TBD.
+
+### Q7: same part name, supplier and factory under different `part_id`
+
+21 groups (16 of 2, 4 of 3, 1 of 4) of rows share `part_name`, `supplier_id` and `factory_id` but have different `part_id` and different `unit_cost_usd`. Example: PRT-0094 (4.49), PRT-0264 (5.03), PRT-0181 (5.79) share one name, supplier and factory. Only 18 distinct part names exist across 400 parts (e.g. `wheel` 28, `electronic module` 31), so `part_name` is a generic category, not an identity, and a supplier's factory can plausibly make several variants. Every part in these groups is used in the bill of materials, and 3 of the groups involve a Q2 duplicated `part_id`.
+
+Not necessarily a defect. Treated as distinct parts unless group 4 decides otherwise.
+
+Resolution: TBD.
+
+### Bill of materials
+
+Re-checked after the group 1 findings: 0 repeated `(toy_id, part_id)` pairs and no zero, negative, or non-integer quantities. `quantity` is spread evenly across 1 to 12 (808 to 932 rows per value), with no outliers or placeholder values.
+
+### Formats
+
+- **Q8, trailing zeros dropped:** `retail_price_usd` has 271 values with 2 decimals and 34 with 1 (e.g. `39.5`); `unit_cost_usd` has 374 with 2 decimals and 48 with 1 (e.g. `4.4`). Nothing exceeds 2 decimals and every value matches `digits[.d|.dd]`. The number is correct but the text is not a fixed-width money format, so the importer should parse to a decimal or integer cents, not store text.
+- **Integers:** all `units_per_year` and `quantity` values are plain positive integers.
+- **Non-ASCII:** the only non-ASCII character in any file is the em dash `—`, present in all 232 `factory_name` values as the separator in `<Supplier name> — <City> Plant` (every name starts with its supplier's name, see Relationships). The importer must read files as UTF-8.
+- **Quotes, tabs, semicolons, pipes, double spaces:** none in any file.
+- **Countries and cities:** no spelling variants in `hq_country`, `country` or `city` (finisher HQ 4 values, supplier HQ 11, factory country 12, city 17 plus empty). No city appears in more than one country.
+- **Part names:** 18 values, consistently lowercase except `LED array` (an acronym, a single spelling).
+- **Not a quirk:** 219 of 232 factories are in a different country than their supplier's HQ, which is normal for a global supply chain and needs no handling.
