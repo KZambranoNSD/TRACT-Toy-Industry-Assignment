@@ -11,6 +11,7 @@ Child labor exposure tracker, built from the Finisher's point of view. FastAPI +
 ## Commands
 
 - Before running or suggesting any script or shell command, give a 1-2 sentence plain-English summary: what it does, what files or data it touches, and why it's needed. Keep it concise.
+- Put that same summary in the command's `description` field, so it shows in the permission prompt. A summary only in chat text is not enough, and the field is never left empty.
 
 ## Python (`backend/`)
 
