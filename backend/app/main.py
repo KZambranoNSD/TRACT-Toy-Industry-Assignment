@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, health, suppliers, toys
+from app.api import affected_toys, auth, health, suppliers, toys
 from app.config import settings
 
 app = FastAPI(title="TRACT")
@@ -18,3 +18,4 @@ app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(toys.router)
 app.include_router(suppliers.router)
+app.include_router(affected_toys.router)
