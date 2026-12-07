@@ -1,6 +1,67 @@
+import { getToken } from '../auth/tokenStorage'
+
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
 export type Health = { status: string }
+
+export type Me = { email: string; finisher_id: string }
+
+export type Toy = {
+  id: number
+  toy_code: string
+  name: string
+  retail_price_cents: number
+  units_per_year: number
+}
+
+export type Supplier = {
+  supplier_id: string
+  name: string
+  hq_country: string
+  in_my_chain: boolean
+}
+
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+let onUnauthorized: (() => void) | null = null
+
+/** Called when a request made with a token gets a 401 (expired or bad token). */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  onUnauthorized = handler
+}
+
+async function errorMessage(response: Response): Promise<string> {
+  try {
+    const body = await response.json()
+    if (typeof body.detail === 'string') return body.detail
+  } catch {
+    // No JSON body: fall through to the generic message.
+  }
+  return `Request failed with status ${response.status}`
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getToken()
+  const headers = new Headers(init.headers)
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+
+  const response = await fetch(`${API_URL}${path}`, { ...init, headers })
+  // Only a request that carried a token means the session ended; a 401 from
+  // the login form itself is just a wrong password.
+  if (response.status === 401 && token) onUnauthorized?.()
+  if (!response.ok) {
+    throw new ApiError(response.status, await errorMessage(response))
+  }
+  return response.json()
+}
 
 export async function getHealth(): Promise<Health> {
   const response = await fetch(`${API_URL}/health`)
@@ -8,4 +69,27 @@ export async function getHealth(): Promise<Health> {
     throw new Error(`Health check failed with status ${response.status}`)
   }
   return response.json()
+}
+
+export function login(
+  email: string,
+  password: string,
+): Promise<{ access_token: string; token_type: string }> {
+  return request('/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  })
+}
+
+export function getMe(): Promise<Me> {
+  return request('/auth/me')
+}
+
+export function getToys(): Promise<Toy[]> {
+  return request('/toys')
+}
+
+export function getSuppliers(all: boolean): Promise<Supplier[]> {
+  return request(`/suppliers?all=${all}`)
 }
