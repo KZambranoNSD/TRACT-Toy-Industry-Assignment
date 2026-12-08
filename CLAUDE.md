@@ -32,7 +32,7 @@ Child labor exposure tracker, built from the Finisher's point of view. FastAPI +
 
 ## Data
 
-- Source CSVs live in `data/`, which is gitignored. Never commit them; quote only small samples in docs.
+- Source CSVs live in `data/`, committed exactly as delivered in TRACT's `toy_data.zip`. Never edit them by hand; quote only small samples in docs.
 - Messy data is normalized on import, per `specs/2026-12-07-data-discovery/`.
 
 ## Git

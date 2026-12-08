@@ -1,0 +1,2 @@
+# TRACT's source data, byte for byte as delivered (CRLF line endings).
+data/*.csv -text
