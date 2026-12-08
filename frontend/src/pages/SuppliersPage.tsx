@@ -1,5 +1,4 @@
 import {
-  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -17,10 +16,9 @@ import {
 import { formatDate, matches } from '../format'
 
 export default function SuppliersPage() {
-  // Every control lives in the URL (?all=1, ?q=, ?flagged=1), so a refresh
-  // or a link keeps the view.
+  // Every control lives in the URL (?q=, ?flagged=1), so a refresh or a
+  // link keeps the view.
   const [params, setParams] = useSearchParams()
-  const showAll = params.get('all') === '1'
   const flaggedOnly = params.get('flagged') === '1'
   const query = params.get('q') ?? ''
 
@@ -37,9 +35,8 @@ export default function SuppliersPage() {
     error,
     isPending,
   } = useQuery({
-    queryKey: ['suppliers', { all: showAll }],
-    queryFn: () => getSuppliers(showAll),
-    placeholderData: keepPreviousData, // Keep the table while toggling.
+    queryKey: ['suppliers'],
+    queryFn: getSuppliers,
   })
 
   const shown = suppliers?.filter(
@@ -69,19 +66,7 @@ export default function SuppliersPage() {
         />{' '}
         Flagged only
       </label>
-      <label className="search">
-        <input
-          type="checkbox"
-          checked={showAll}
-          onChange={(e) => setParam('all', e.target.checked ? '1' : null)}
-        />{' '}
-        Show all suppliers
-      </label>
-      <p className="muted">
-        {showAll
-          ? 'Every supplier, including those not used in your toys.'
-          : 'Suppliers that make parts for your toys.'}
-      </p>
+      <p className="muted">Suppliers that make parts for your toys.</p>
       {isPending && <p>Loading suppliers…</p>}
       {error && <p role="alert">Could not load suppliers: {error.message}</p>}
       {suppliers && suppliers.length === 0 && <p>No suppliers.</p>}
@@ -100,7 +85,6 @@ export default function SuppliersPage() {
               <th scope="col">ID</th>
               <th scope="col">Name</th>
               <th scope="col">Country</th>
-              {showAll && <th scope="col">In your toys</th>}
               <th scope="col">Flag</th>
             </tr>
           </thead>
@@ -110,11 +94,6 @@ export default function SuppliersPage() {
                 <td>{supplier.supplier_id}</td>
                 <td>{supplier.name}</td>
                 <td>{supplier.hq_country}</td>
-                {showAll && (
-                  <td className={supplier.in_my_chain ? undefined : 'muted'}>
-                    {supplier.in_my_chain ? 'Yes' : 'Not in your toys'}
-                  </td>
-                )}
                 <td>
                   <FlagCell supplier={supplier} />
                 </td>
@@ -127,10 +106,7 @@ export default function SuppliersPage() {
   )
 }
 
-/**
- * The flag, or a Flag action for suppliers in your toys. Suppliers outside
- * your chain cannot be flagged (the API would answer 404).
- */
+/** The flag with its Unflag action, or a Flag action. */
 function FlagCell({ supplier }: { supplier: Supplier }) {
   const { flag } = supplier
   if (flag) {
@@ -151,7 +127,6 @@ function FlagCell({ supplier }: { supplier: Supplier }) {
       </div>
     )
   }
-  if (!supplier.in_my_chain) return null
   return <FlagAction supplier={supplier} />
 }
 

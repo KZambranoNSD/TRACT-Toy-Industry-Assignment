@@ -1,4 +1,4 @@
-"""GET /suppliers, its view-all toggle (?all=true) and PUT /suppliers/{id}/flag.
+"""GET /suppliers (the caller's chain only), PUT and DELETE /suppliers/{id}/flag.
 
 SUP-001 and SUP-002 are in both Finishers' chains, SUP-004 in FIN-002's only,
 SUP-003 in neither (tests/fixtures/README.md).
@@ -14,42 +14,32 @@ from app.config import settings
 from app.models import RecallStatus, SupplierFlag, Toy, ToyStatus
 
 
-def suppliers(client, headers, **params) -> dict[str, bool]:
+def suppliers(client, headers, **params) -> list[str]:
     response = client.get("/suppliers", headers=headers, params=params)
     assert response.status_code == 200
-    return {s["supplier_id"]: s["in_my_chain"] for s in response.json()}
+    return [s["supplier_id"] for s in response.json()]
 
 
-def test_default_lists_only_own_chain(client, finisher_headers):
-    assert suppliers(client, finisher_headers["FIN-001"]) == {
-        "SUP-001": True,
-        "SUP-002": True,
-    }
-    assert suppliers(client, finisher_headers["FIN-002"]) == {
-        "SUP-001": True,
-        "SUP-002": True,
-        "SUP-004": True,
-    }
+def test_lists_only_own_chain(client, finisher_headers):
+    assert suppliers(client, finisher_headers["FIN-001"]) == ["SUP-001", "SUP-002"]
+    assert suppliers(client, finisher_headers["FIN-002"]) == [
+        "SUP-001",
+        "SUP-002",
+        "SUP-004",
+    ]
 
 
-def test_view_all_lists_every_supplier_marked_for_the_caller(client, finisher_headers):
-    assert suppliers(client, finisher_headers["FIN-001"], all="true") == {
-        "SUP-001": True,
-        "SUP-002": True,
-        "SUP-003": False,
-        "SUP-004": False,
-    }
-    assert suppliers(client, finisher_headers["FIN-002"], all="true") == {
-        "SUP-001": True,
-        "SUP-002": True,
-        "SUP-003": False,
-        "SUP-004": True,
-    }
-
-
-def test_all_false_is_the_default(client, finisher_headers):
-    headers = finisher_headers["FIN-001"]
-    assert suppliers(client, headers, all="false") == suppliers(client, headers)
+@pytest.mark.parametrize("finisher_id", ["FIN-001", "FIN-002"])
+def test_the_removed_view_all_parameter_lists_nothing_more(
+    client, finisher_headers, finisher_id
+):
+    """?all=true once listed every supplier, revealing other Finishers' ones
+    (SUP-004 is only FIN-002's). It is now ignored."""
+    headers = finisher_headers[finisher_id]
+    assert suppliers(client, headers, all="true") == suppliers(client, headers)
+    assert "SUP-003" not in suppliers(client, headers, all="true")
+    if finisher_id == "FIN-001":
+        assert "SUP-004" not in suppliers(client, headers, all="true")
 
 
 def test_supplier_fields(client, finisher_headers):
@@ -59,14 +49,12 @@ def test_supplier_fields(client, finisher_headers):
         "supplier_id": "SUP-001",
         "name": "Orient Components",
         "hq_country": "Poland",
-        "in_my_chain": True,
         "flag": None,
     }
 
 
-@pytest.mark.parametrize("params", [{}, {"all": "true"}])
-def test_suppliers_require_a_token(client, params):
-    response = client.get("/suppliers", params=params)
+def test_suppliers_require_a_token(client):
+    response = client.get("/suppliers")
 
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == "Bearer"
@@ -80,7 +68,7 @@ def put_flag(client, headers, supplier_id: str, **body):
 
 
 def flags(client, headers) -> dict[str, dict | None]:
-    response = client.get("/suppliers", headers=headers, params={"all": "true"})
+    response = client.get("/suppliers", headers=headers)
     return {s["supplier_id"]: s["flag"] for s in response.json()}
 
 

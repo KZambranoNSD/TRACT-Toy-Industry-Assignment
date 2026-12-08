@@ -1,6 +1,6 @@
 # FairToy – Child Labor Exposure Tracker
 
-> **TRACT-Toy-Industry-Assignment**: a working slice of a toy-industry supply chain platform, built for Finishers: their toys, the parts in them, and the suppliers that make those parts. Spec-driven take-home for TRACT.
+> **Toy-Industry-Assignment**: a working slice of a toy-industry supply chain platform, built for Finishers: their toys, the parts in them, and the suppliers that make those parts. Spec-driven take-home for TRACT.
 
 ## Table of Contents
 
@@ -98,8 +98,8 @@ From a fresh clone to a logged-in browser in five steps. You need two terminals:
 ### 1. Clone
 
 ```bash
-git clone https://github.com/KZambranoNSD/TRACT-Toy-Industry-Assignment.git
-cd TRACT-Toy-Industry-Assignment
+git clone https://github.com/KZambranoNSD/Toy-Industry-Assignment.git
+cd Toy-Industry-Assignment
 ```
 
 The data comes with the repo: `data/` holds the six CSVs from TRACT's `toy_data.zip` (`toys.csv`, `parts.csv`, ...), exactly as delivered. The seed cleans them on import; the files themselves are never edited.
@@ -167,8 +167,8 @@ This resets flags and statuses, as above.
 
 1. **Toys** lists your Finisher's toys: code, name, retail price and units per year. You only ever see your own Finisher's toys; the API enforces this, not the page. Type in **Search toys** to filter by code or name.
 2. Click a toy's name for its **detail page**: every part with its quantity, where each part is made (factory, city, country) and for which supplier. A part made by two suppliers shows both. Below that, the suppliers this toy depends on, with how many of its parts each one supplies. Another Finisher's toy shows "Toy not found", even by direct URL.
-3. **Suppliers** lists the suppliers that make parts for your toys. Check **Show all suppliers** to see every supplier; those not used in your toys are marked "Not in your toys". Type in **Search suppliers** to filter by ID, name or country, and check **Flagged only** to see just the suppliers you flagged.
-4. **Flag a supplier** found to use child labor: on **Suppliers**, click **Flag** on its row, add an optional note (up to 500 characters) and click **Confirm**. The row then shows "Flagged" with the date, who flagged it and the note, and the toy detail pages mark that supplier "Flagged" too. Flags belong to your Finisher: another Finisher using the same supplier does not see your flag and can flag it separately. You can only flag suppliers used in your toys, so suppliers marked "Not in your toys" have no Flag button. Flagging again keeps the first flag; to change the note, unflag and flag again. A reseed removes all flags.
+3. **Suppliers** lists the suppliers that make parts for your toys, and no others. Type in **Search suppliers** to filter by ID, name or country, and check **Flagged only** to see just the suppliers you flagged.
+4. **Flag a supplier** found to use child labor: on **Suppliers**, click **Flag** on its row, add an optional note (up to 500 characters) and click **Confirm**. The row then shows "Flagged" with the date, who flagged it and the note, and the toy detail pages mark that supplier "Flagged" too. Flags belong to your Finisher: another Finisher using the same supplier does not see your flag and can flag it separately. Flagging again keeps the first flag; to change the note, unflag and flag again. A reseed removes all flags.
 5. **Affected toys** (in the header, or click a "Flagged" badge on Suppliers) lists your toys that use a part made for a supplier you flagged. Each toy shows every path back to that supplier: the part and how many go into the toy, the factory that makes it (city, country), and the flagged supplier. Click a toy's name for its full detail page. A part made for two suppliers counts as affected if either of them is flagged, because the data does not say which supplier made which units; the path then names the other supplier, e.g. "Also made for Keyuan Works (not flagged)". Only your own Finisher's flags and toys appear, and the page updates as soon as you flag a supplier.
 6. **Track each affected toy** with the **Status** dropdown on Affected toys. A newly affected toy starts at **Orders halted** (you have stopped ordering from the flagged supplier); move it to **Recall in progress** while retailers return it, then **Recalled**. The change saves at once and shows who made it and when. Any status can be picked at any time, so a mistake can be undone. A toy hit by two flagged suppliers has one status.
 7. **Unflag a supplier** with **Unflag** next to its "Flagged" badge on Suppliers, then **Confirm**. Its toys drop off Affected toys, and any toy no longer affected by one of your flags loses its status; flagging again starts it at Orders halted. A toy still affected through another flagged supplier keeps its status.
@@ -288,7 +288,7 @@ How the data is cleaned (details in `specs/2026-12-07-data-discovery/`):
 | `POST /auth/login` | Email and password for a signed token (JWT, 60 minutes) |
 | `GET /auth/me` | The logged-in user and their Finisher |
 | `GET /toys`, `GET /toys/{id}` | Your toys; one toy with its full chain to suppliers |
-| `GET /suppliers?all=` | Suppliers in your toys (or every supplier), each with your flag |
+| `GET /suppliers` | Suppliers in your toys, each with your flag |
 | `PUT /suppliers/{id}/flag` | Flag a supplier, with an optional note; flagging again keeps the first flag |
 | `DELETE /suppliers/{id}/flag` | Unflag (204); also clears the status of toys no longer affected |
 | `GET /affected-toys` | Your affected toys, each with every path to a flagged supplier |
@@ -331,7 +331,7 @@ The frontend only shows what the API returns; it filters nothing for security. I
 - **One definition of "affected".** The Affected toys page, the recall statuses and the Summary all come from one function, `list_affected_toys`, which runs one query; the Summary counts its result, so the numbers cannot disagree with the trace.
 - **Flags and statuses belong to a Finisher.** Two Finishers using the same supplier flag it separately and never see each other's flags. A status exists only while its toy is affected: unflagging removes the status of toys no longer reached by a flag.
 - **Dual-sourced parts count as affected** if either supplier is flagged (see Data model). The cautious choice for child labor exposure; the page shows the other supplier.
-- **Only suppliers in your toys can be flagged.** "Show all suppliers" lists the rest for context, without a Flag button.
+- **A Finisher sees only its own suppliers.** In FairToy, Finishers enter their own suppliers, so listing any other supplier would reveal that another customer works with it. An earlier "Show all suppliers" option was removed for this reason (`specs/2026-12-08-remove-show-all/`); flagging was always limited to your own suppliers.
 - **Search runs in the browser.** Each Finisher has 35 to 42 toys and about 50 suppliers, so filtering the loaded list is instant and adds no API surface. Server-side search would be the next step for a larger catalogue.
 - **The frontend stays current by invalidation.** After a flag, unflag or status change, TanStack Query refetches every page that shows it; tests prove each refresh happens.
 - **Spec-driven, phase by phase.** Each roadmap phase had a spec before code, its own branch and a pull request; plan groups were committed one at a time with tests green.

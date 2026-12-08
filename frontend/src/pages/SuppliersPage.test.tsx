@@ -9,17 +9,9 @@ const MINE = [
     supplier_id: 'SUP-001',
     name: 'Orient Components',
     hq_country: 'Poland',
-    in_my_chain: true,
     flag: null,
   },
 ]
-const OTHER = {
-  supplier_id: 'SUP-004',
-  name: 'Solo Plastics',
-  hq_country: 'Vietnam',
-  in_my_chain: false,
-  flag: null,
-}
 
 beforeEach(() => sessionStorage.setItem('tract.token', 'tok-1'))
 
@@ -31,8 +23,7 @@ afterEach(() => {
 function stubSuppliers() {
   return stubApi({
     'GET /auth/me': () => json(ME),
-    'GET /suppliers?all=false': () => json(MINE),
-    'GET /suppliers?all=true': () => json([...MINE, OTHER]),
+    'GET /suppliers': () => json(MINE),
   })
 }
 
@@ -43,64 +34,37 @@ function rowTexts(table: HTMLElement): string[] {
     .map((row) => row.textContent ?? '')
 }
 
-test('lists only suppliers in your toys by default', async () => {
+test('lists the suppliers in your toys, with no option to see others', async () => {
   const fetchMock = stubSuppliers()
   renderApp('/suppliers')
 
   const table = await screen.findByRole('table', { name: '1 supplier' })
   expect(rowTexts(table)).toEqual(['SUP-001Orient ComponentsPolandFlag'])
   expect(
-    screen.getByRole('checkbox', { name: 'Show all suppliers' }),
-  ).not.toBeChecked()
+    screen.queryByRole('checkbox', { name: 'Show all suppliers' }),
+  ).not.toBeInTheDocument()
   expect(
-    fetchMock.mock.calls.some(([url]) => String(url).endsWith('all=true')),
+    fetchMock.mock.calls.some(([url]) => String(url).includes('all=')),
   ).toBe(false)
 })
 
-test('show all asks the API for every supplier and marks those outside your toys', async () => {
+test('an old link with ?all=1 still shows only your suppliers', async () => {
   const fetchMock = stubSuppliers()
-  renderApp('/suppliers')
-  await screen.findByRole('table', { name: '1 supplier' })
-
-  await userEvent
-    .setup()
-    .click(screen.getByRole('checkbox', { name: 'Show all suppliers' }))
-
-  const table = await screen.findByRole('table', { name: '2 suppliers' })
-  expect(rowTexts(table)).toEqual([
-    'SUP-001Orient ComponentsPolandYesFlag',
-    'SUP-004Solo PlasticsVietnamNot in your toys',
-  ])
-  expect(
-    fetchMock.mock.calls.some(([url]) =>
-      String(url).endsWith('/suppliers?all=true'),
-    ),
-  ).toBe(true)
-})
-
-test('unchecking show all goes back to your own suppliers', async () => {
-  stubSuppliers()
-  renderApp('/suppliers')
-  const user = userEvent.setup()
-  const toggle = await screen.findByRole('checkbox', {
-    name: 'Show all suppliers',
-  })
-
-  await user.click(toggle)
-  await screen.findByRole('table', { name: '2 suppliers' })
-  await user.click(toggle)
+  renderApp('/suppliers?all=1')
 
   expect(
     await screen.findByRole('table', { name: '1 supplier' }),
   ).toBeInTheDocument()
-  expect(screen.queryByText('Not in your toys')).not.toBeInTheDocument()
+  expect(
+    fetchMock.mock.calls.some(([url]) => String(url).includes('all=')),
+  ).toBe(false)
 })
 
 test('the Suppliers nav link opens the page', async () => {
   stubApi({
     'GET /auth/me': () => json(ME),
     'GET /toys': () => json([]),
-    'GET /suppliers?all=false': () => json(MINE),
+    'GET /suppliers': () => json(MINE),
   })
   renderApp('/toys')
 
@@ -126,8 +90,7 @@ function stubFlaggable(put: (init?: RequestInit) => Response) {
   let flag: typeof FLAG | null = null
   const fetchMock = stubApi({
     'GET /auth/me': () => json(ME),
-    'GET /suppliers?all=false': () => json([{ ...MINE[0], flag }]),
-    'GET /suppliers?all=true': () => json([{ ...MINE[0], flag }, OTHER]),
+    'GET /suppliers': () => json([{ ...MINE[0], flag }]),
     'PUT /suppliers/SUP-001/flag': (init) => {
       const response = put(init)
       if (response.ok) flag = FLAG
@@ -192,7 +155,7 @@ test('Cancel closes the form and sends nothing', async () => {
 test('a flagged supplier shows the badge and no Flag button', async () => {
   stubApi({
     'GET /auth/me': () => json(ME),
-    'GET /suppliers?all=false': () => json([{ ...MINE[0], flag: FLAG }]),
+    'GET /suppliers': () => json([{ ...MINE[0], flag: FLAG }]),
   })
   renderApp('/suppliers')
 
@@ -200,24 +163,6 @@ test('a flagged supplier shows the badge and no Flag button', async () => {
   expect(within(table).getByText('Flagged')).toBeInTheDocument()
   expect(
     within(table).queryByRole('button', { name: 'Flag Orient Components' }),
-  ).not.toBeInTheDocument()
-})
-
-test('suppliers outside your toys have no Flag button', async () => {
-  stubFlaggable(() => json(FLAG))
-  renderApp('/suppliers')
-  const user = userEvent.setup()
-
-  await user.click(
-    await screen.findByRole('checkbox', { name: 'Show all suppliers' }),
-  )
-  await screen.findByRole('table', { name: '2 suppliers' })
-
-  expect(
-    screen.getByRole('button', { name: 'Flag Orient Components' }),
-  ).toBeInTheDocument()
-  expect(
-    screen.queryByRole('button', { name: 'Flag Solo Plastics' }),
   ).not.toBeInTheDocument()
 })
 
@@ -243,7 +188,7 @@ test('an API error is shown inline and the form stays open', async () => {
 test('the Flagged badge links to the Affected toys page', async () => {
   stubApi({
     'GET /auth/me': () => json(ME),
-    'GET /suppliers?all=false': () => json([{ ...MINE[0], flag: FLAG }]),
+    'GET /suppliers': () => json([{ ...MINE[0], flag: FLAG }]),
     'GET /affected-toys': () => json([]),
   })
   renderApp('/suppliers')
@@ -282,8 +227,7 @@ test('after flagging, the Affected toys page shows the new toy without a reload'
   }
   const fetchMock = stubApi({
     'GET /auth/me': () => json(ME),
-    'GET /suppliers?all=false': () =>
-      json([{ ...MINE[0], flag: flagged ? FLAG : null }]),
+    'GET /suppliers': () => json([{ ...MINE[0], flag: flagged ? FLAG : null }]),
     'GET /affected-toys': () => json(flagged ? [affectedToy] : []),
     'PUT /suppliers/SUP-001/flag': () => {
       flagged = true
@@ -320,7 +264,7 @@ function stubUnflaggable(remove: () => Response) {
   let flag: typeof FLAG | null = FLAG
   const fetchMock = stubApi({
     'GET /auth/me': () => json(ME),
-    'GET /suppliers?all=false': () => json([{ ...MINE[0], flag }]),
+    'GET /suppliers': () => json([{ ...MINE[0], flag }]),
     'GET /affected-toys': () => json(flag ? [AFFECTED_TOY] : []),
     'DELETE /suppliers/SUP-001/flag': () => {
       const response = remove()
@@ -436,27 +380,17 @@ const FLAGGED_MINE = {
   supplier_id: 'SUP-002',
   name: 'Aequs Works',
   hq_country: 'India',
-  in_my_chain: true,
   flag: {
     flagged_at: '2026-12-08T12:00:00Z',
     flagged_by: 'fin-001@tract.local',
     note: null,
   },
 }
-const FLAGGED_OTHER = {
-  ...OTHER,
-  supplier_id: 'SUP-005',
-  name: 'Delta Moulding',
-  hq_country: 'India',
-  flag: FLAGGED_MINE.flag,
-}
 
 function stubSearchable() {
   return stubApi({
     'GET /auth/me': () => json(ME),
-    'GET /suppliers?all=false': () => json([...MINE, FLAGGED_MINE]),
-    'GET /suppliers?all=true': () =>
-      json([...MINE, FLAGGED_MINE, OTHER, FLAGGED_OTHER]),
+    'GET /suppliers': () => json([...MINE, FLAGGED_MINE]),
   })
 }
 
@@ -529,57 +463,37 @@ test('Flagged only shows just the flagged suppliers in your toys', async () => {
   ])
 })
 
-test('Flagged only with Show all includes flagged suppliers outside your toys', async () => {
-  stubSearchable()
-  renderApp('/suppliers')
-  await screen.findByRole('table', { name: '2 suppliers' })
-  const user = userEvent.setup()
-
-  await user.click(screen.getByRole('checkbox', { name: 'Flagged only' }))
-  await user.click(screen.getByRole('checkbox', { name: 'Show all suppliers' }))
-
-  expect(
-    ids(await screen.findByRole('table', { name: '2 of 4 suppliers' })),
-  ).toEqual(['SUP-002', 'SUP-005'])
-})
-
 test('search and Flagged only combine', async () => {
   stubSearchable()
-  renderApp('/suppliers?all=1&flagged=1')
-  await screen.findByRole('table', { name: '2 of 4 suppliers' })
+  renderApp('/suppliers?flagged=1')
+  await screen.findByRole('table', { name: '1 of 2 suppliers' })
 
-  await search('delta')
+  await search('orient') // Orient Components is not flagged.
 
-  expect(ids(screen.getByRole('table', { name: '1 of 4 suppliers' }))).toEqual([
-    'SUP-005',
-  ])
+  expect(screen.getByText('No matches.')).toBeInTheDocument()
 })
 
-test('all three filters in the URL are applied on load', async () => {
+test('both filters in the URL are applied on load', async () => {
   stubSearchable()
-  renderApp('/suppliers?q=india&flagged=1&all=1')
+  renderApp('/suppliers?q=india&flagged=1')
 
   expect(
-    ids(await screen.findByRole('table', { name: '2 of 4 suppliers' })),
-  ).toEqual(['SUP-002', 'SUP-005'])
+    ids(await screen.findByRole('table', { name: '1 of 2 suppliers' })),
+  ).toEqual(['SUP-002'])
   expect(
     screen.getByRole('searchbox', { name: 'Search suppliers' }),
   ).toHaveValue('india')
   expect(screen.getByRole('checkbox', { name: 'Flagged only' })).toBeChecked()
-  expect(
-    screen.getByRole('checkbox', { name: 'Show all suppliers' }),
-  ).toBeChecked()
 })
 
 test('clearing the filters shows your suppliers again', async () => {
   stubSearchable()
-  renderApp('/suppliers?q=aequs&flagged=1&all=1')
-  await screen.findByRole('table', { name: '1 of 4 suppliers' })
+  renderApp('/suppliers?q=aequs&flagged=1')
+  await screen.findByRole('table', { name: '1 of 2 suppliers' })
   const user = userEvent.setup()
 
   await user.clear(screen.getByRole('searchbox', { name: 'Search suppliers' }))
   await user.click(screen.getByRole('checkbox', { name: 'Flagged only' }))
-  await user.click(screen.getByRole('checkbox', { name: 'Show all suppliers' }))
 
   expect(
     ids(await screen.findByRole('table', { name: '2 suppliers' })),

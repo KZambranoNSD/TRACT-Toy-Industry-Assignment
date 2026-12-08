@@ -65,7 +65,6 @@ def get_toy_chain(session: Session, finisher_id: str, toy_id: int) -> Toy | None
 @dataclass(frozen=True)
 class SupplierRow:
     supplier: Supplier
-    in_my_chain: bool  # Only ever about the caller's own toys.
     flag: SupplierFlag | None  # Only ever the caller's own flag.
 
 
@@ -84,30 +83,26 @@ def _chain_supplier_ids(finisher_id: str) -> Select[tuple[str]]:
     )
 
 
-def list_suppliers(
-    session: Session, finisher_id: str, include_all: bool = False
-) -> list[SupplierRow]:
-    """Suppliers in the Finisher's chain; with include_all, every supplier.
+def list_suppliers(session: Session, finisher_id: str) -> list[SupplierRow]:
+    """Suppliers in the Finisher's chain, each with the Finisher's own flag.
 
-    "View all" exposes only supplier reference data (name, country). The
-    in_my_chain mark and the flag say nothing about other Finishers.
+    Never suppliers outside it: a supplier's presence in the system would
+    reveal that another Finisher works with it (specs/2026-12-08-remove-show-all).
     """
-    in_chain = Supplier.supplier_id.in_(_chain_supplier_ids(finisher_id))
     query = (
-        select(Supplier, in_chain, SupplierFlag)
+        select(Supplier, SupplierFlag)
         .outerjoin(
             SupplierFlag,
             # In the join condition, not a WHERE: unflagged suppliers stay.
             (SupplierFlag.supplier_id == Supplier.supplier_id)
             & (SupplierFlag.finisher_id == finisher_id),
         )
+        .where(Supplier.supplier_id.in_(_chain_supplier_ids(finisher_id)))
         .order_by(Supplier.supplier_id)
     )
-    if not include_all:
-        query = query.where(in_chain)
     return [
-        SupplierRow(supplier=supplier, in_my_chain=bool(mine), flag=flag)
-        for supplier, mine, flag in session.execute(query)
+        SupplierRow(supplier=supplier, flag=flag)
+        for supplier, flag in session.execute(query)
     ]
 
 
@@ -117,7 +112,7 @@ def get_supplier(
     """A supplier in the Finisher's chain, or None.
 
     The lookup for any write (e.g. flagging, Phase 8): a Finisher acts only on
-    suppliers that affect its own toys, even though "view all" lists others.
+    suppliers that affect its own toys.
     """
     return session.scalar(
         select(Supplier).where(
