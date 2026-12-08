@@ -128,7 +128,6 @@ const ORIENT = {
   supplier_id: 'SUP-001',
   name: 'Orient Components',
   hq_country: 'Poland',
-  in_my_chain: true,
 }
 
 /** A fake API whose summary follows the flag and status it has stored. */
@@ -158,7 +157,7 @@ function stubLive(flagged: boolean) {
   })
   stubApi({
     'GET /auth/me': () => json(ME),
-    'GET /suppliers?all=false': () => json([{ ...ORIENT, flag }]),
+    'GET /suppliers': () => json([{ ...ORIENT, flag }]),
     'GET /affected-toys': () => json(flag ? [toy()] : []),
     'GET /exposure-summary': () =>
       json({

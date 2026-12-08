@@ -92,7 +92,6 @@ export type Supplier = {
   supplier_id: string
   name: string
   hq_country: string
-  in_my_chain: boolean
   flag: FlagInfo | null // Only ever your own Finisher's flag.
 }
 
@@ -171,8 +170,8 @@ export function getToy(id: string): Promise<ToyDetail> {
   return request(`/toys/${encodeURIComponent(id)}`)
 }
 
-export function getSuppliers(all: boolean): Promise<Supplier[]> {
-  return request(`/suppliers?all=${all}`)
+export function getSuppliers(): Promise<Supplier[]> {
+  return request('/suppliers')
 }
 
 /** Your toys that reach a supplier you flagged, with every path. */
