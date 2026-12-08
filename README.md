@@ -268,8 +268,8 @@ erDiagram
     PART ||--o{ PART_SOURCE : "is made by"
     FACTORY ||--o{ PART_SOURCE : makes
     SUPPLIER ||--o{ FACTORY : runs
-    FINISHER ||--o{ SUPPLIER_FLAG : raises
-    SUPPLIER ||--o{ SUPPLIER_FLAG : "is flagged in"
+    SUPPLIER_FLAG }o--|| FINISHER : "raised by"
+    SUPPLIER_FLAG }o--|| SUPPLIER : about
     TOY ||--o| TOY_STATUS : "has (when affected)"
 ```
 
