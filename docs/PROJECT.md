@@ -1,6 +1,6 @@
 # FairToy – Child Labor Exposure Tracker
 
-> **TRACT-Toy-Industry-Assignment**: a working slice of a toy-industry supply chain platform, modelling retailers, finishers, suppliers and basic-materials companies. Spec-driven take-home for TRACT.
+> **TRACT-Toy-Industry-Assignment**: a working slice of a toy-industry supply chain platform, built for Finishers: their toys, the parts in them, and the suppliers that make those parts. Spec-driven take-home for TRACT.
 
 ## Table of Contents
 
@@ -17,7 +17,7 @@
 
 ## Overview
 
-In this assignment we will build a working slice of a real product.
+This assignment builds a working slice of a real product. The sections up to The Data restate the brief; Getting Started and Architecture and Decisions describe what was built.
 
 ## The Industry
 
@@ -68,11 +68,11 @@ Not assessed:
 - **Frontend:** React
 - Everything else (framework, storage, libraries, project structure) is your choice.
 
-Project will be developed following the **spec-driven development** framework and practices.
+The project was built with **spec-driven development**: every roadmap phase had a written spec in `specs/` (requirements, plan, validation) before any code.
 
 ## The Data
 
-We will be using the data provided by TRACT `toy_data.zip` which contains six CSV files, shaped to model an export from a customer's systems: messy, flat, and potentially redundant.
+The data is TRACT's `toy_data.zip`, committed in `data/` exactly as delivered: six CSV files, shaped to model an export from a customer's systems: messy, flat, and potentially redundant.
 
 | File | Contents |
 | --- | --- |
