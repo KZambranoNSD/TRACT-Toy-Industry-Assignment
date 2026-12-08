@@ -6,7 +6,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   flagSupplier,
   getSuppliers,
@@ -14,10 +14,24 @@ import {
   unflagSupplier,
   type Supplier,
 } from '../api/client'
-import { formatDate } from '../format'
+import { formatDate, matches } from '../format'
 
 export default function SuppliersPage() {
-  const [showAll, setShowAll] = useState(false)
+  // Every control lives in the URL (?all=1, ?q=, ?flagged=1), so a refresh
+  // or a link keeps the view.
+  const [params, setParams] = useSearchParams()
+  const showAll = params.get('all') === '1'
+  const flaggedOnly = params.get('flagged') === '1'
+  const query = params.get('q') ?? ''
+
+  function setParam(key: string, value: string | null) {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    // Replace, not push: one history entry per view, not per keystroke.
+    setParams(next, { replace: true })
+  }
+
   const {
     data: suppliers,
     error,
@@ -28,14 +42,38 @@ export default function SuppliersPage() {
     placeholderData: keepPreviousData, // Keep the table while toggling.
   })
 
+  const shown = suppliers?.filter(
+    (s) =>
+      (!flaggedOnly || s.flag !== null) &&
+      matches(query, s.supplier_id, s.name, s.hq_country),
+  )
+  const filtering = flaggedOnly || query.trim() !== ''
+
   return (
     <section>
       <h2>Suppliers</h2>
-      <label>
+      <label className="search">
+        Search suppliers{' '}
+        <input
+          type="search"
+          value={query}
+          placeholder="ID, name or country"
+          onChange={(e) => setParam('q', e.target.value)}
+        />
+      </label>
+      <label className="search">
+        <input
+          type="checkbox"
+          checked={flaggedOnly}
+          onChange={(e) => setParam('flagged', e.target.checked ? '1' : null)}
+        />{' '}
+        Flagged only
+      </label>
+      <label className="search">
         <input
           type="checkbox"
           checked={showAll}
-          onChange={(e) => setShowAll(e.target.checked)}
+          onChange={(e) => setParam('all', e.target.checked ? '1' : null)}
         />{' '}
         Show all suppliers
       </label>
@@ -47,9 +85,13 @@ export default function SuppliersPage() {
       {isPending && <p>Loading suppliers…</p>}
       {error && <p role="alert">Could not load suppliers: {error.message}</p>}
       {suppliers && suppliers.length === 0 && <p>No suppliers.</p>}
-      {suppliers && suppliers.length > 0 && (
+      {suppliers && suppliers.length > 0 && shown?.length === 0 && (
+        <p>No matches.</p>
+      )}
+      {suppliers && shown && shown.length > 0 && (
         <table>
           <caption>
+            {filtering && `${shown.length} of `}
             {suppliers.length}{' '}
             {suppliers.length === 1 ? 'supplier' : 'suppliers'}
           </caption>
@@ -63,7 +105,7 @@ export default function SuppliersPage() {
             </tr>
           </thead>
           <tbody>
-            {suppliers.map((supplier) => (
+            {shown.map((supplier) => (
               <tr key={supplier.supplier_id}>
                 <td>{supplier.supplier_id}</td>
                 <td>{supplier.name}</td>

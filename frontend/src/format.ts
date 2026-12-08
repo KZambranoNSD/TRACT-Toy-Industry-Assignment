@@ -16,3 +16,12 @@ export function formatDate(iso: string): string {
 export function formatCount(n: number): string {
   return n.toLocaleString('en-US')
 }
+
+/**
+ * Search: does any field contain the query, ignoring case and the query's
+ * surrounding spaces? An empty query matches everything.
+ */
+export function matches(query: string, ...fields: string[]): boolean {
+  const needle = query.trim().toLowerCase()
+  return fields.some((field) => field.toLowerCase().includes(needle))
+}

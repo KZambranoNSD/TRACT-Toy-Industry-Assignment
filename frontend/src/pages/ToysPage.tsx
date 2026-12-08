@@ -1,9 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { getToys } from '../api/client'
-import { formatCents, formatCount } from '../format'
+import { formatCents, formatCount, matches } from '../format'
 
 export default function ToysPage() {
+  // The search lives in the URL (?q=), so a refresh or a link keeps it.
+  const [params, setParams] = useSearchParams()
+  const query = params.get('q') ?? ''
   const {
     data: toys,
     error,
@@ -13,6 +16,14 @@ export default function ToysPage() {
     queryFn: getToys,
   })
 
+  function setQuery(value: string) {
+    // Replace, not push: one history entry per search, not per keystroke.
+    setParams(value ? { q: value } : {}, { replace: true })
+  }
+
+  const shown = toys?.filter((toy) => matches(query, toy.toy_code, toy.name))
+  const filtering = query.trim() !== ''
+
   return (
     <section>
       <h2>Toys</h2>
@@ -20,9 +31,24 @@ export default function ToysPage() {
       {error && <p role="alert">Could not load toys: {error.message}</p>}
       {toys && toys.length === 0 && <p>No toys yet.</p>}
       {toys && toys.length > 0 && (
+        <label className="search">
+          Search toys{' '}
+          <input
+            type="search"
+            value={query}
+            placeholder="Code or name"
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+      )}
+      {shown && toys && toys.length > 0 && shown.length === 0 && (
+        <p>No matches.</p>
+      )}
+      {shown && shown.length > 0 && (
         <table>
           <caption>
-            {toys.length} {toys.length === 1 ? 'toy' : 'toys'}
+            {filtering && `${shown.length} of `}
+            {toys?.length} {toys?.length === 1 ? 'toy' : 'toys'}
           </caption>
           <thead>
             <tr>
@@ -37,7 +63,7 @@ export default function ToysPage() {
             </tr>
           </thead>
           <tbody>
-            {toys.map((toy) => (
+            {shown.map((toy) => (
               <tr key={toy.id}>
                 <td>{toy.toy_code}</td>
                 <td>
