@@ -9,8 +9,8 @@ A Finisher sees its toys down to the parts and suppliers, flags a supplier found
 You need [uv](https://docs.astral.sh/uv/) (it installs Python 3.12+) and Node 22 (with [nvm](https://github.com/nvm-sh/nvm), `nvm install` reads `frontend/.nvmrc`). The data is included in `data/`.
 
 ```bash
-git clone https://github.com/KZambranoNSD/TRACT-Toy-Industry-Assignment.git
-cd TRACT-Toy-Industry-Assignment
+git clone https://github.com/KZambranoNSD/Toy-Industry-Assignment.git
+cd Toy-Industry-Assignment
 ```
 
 **Terminal 1, the API** (http://localhost:8000):
