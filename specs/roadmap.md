@@ -21,4 +21,4 @@ Small vertical slices, in order. Each phase ends with something demoable and tes
 
 Raised in earlier phases; the named phase must settle each in its spec.
 
-- **Phase 12: README architecture section.** Still a placeholder; reviewers read it, so it must not be squeezed out.
+None open.

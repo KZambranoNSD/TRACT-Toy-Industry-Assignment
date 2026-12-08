@@ -239,4 +239,106 @@ The backend tests use small fixture CSVs in `backend/tests/fixtures/`; a few als
 
 ## Architecture and Decisions
 
-_TBD: data model, API design, isolation approach, and scope trade-offs will be documented here._
+FastAPI and SQLite on the backend, React and TypeScript on the frontend. The full reasoning for each choice is in `specs/`: the constitution (`mission.md`, `tech-stack.md`, `roadmap.md`) and one dated folder per phase, each with its requirements, plan and validation.
+
+```
+backend/app/
+  models.py    tables (SQLAlchemy 2.x)
+  seed.py      CSV import: cleans, normalizes, loads
+  auth.py      login, tokens, and the Finisher dependency
+  scoping.py   every query that touches a Finisher's data
+  api/         one router per resource: auth, toys, suppliers, affected_toys, exposure
+frontend/src/
+  api/client.ts  every API call and its types
+  pages/         one page per route, each with its tests
+```
+
+### Data model
+
+The CSVs are normalized into ten tables. Suppliers, factories and parts are a catalogue shared by all Finishers; toys, flags and recall statuses belong to one Finisher.
+
+```mermaid
+erDiagram
+    FINISHER ||--o{ USER : "logs in as"
+    FINISHER ||--o{ TOY : owns
+    TOY ||--o{ BOM_LINE : "is built from"
+    PART ||--o{ BOM_LINE : "goes into (quantity)"
+    PART ||--o{ PART_SOURCE : "is made by"
+    FACTORY ||--o{ PART_SOURCE : makes
+    SUPPLIER ||--o{ FACTORY : runs
+    FINISHER ||--o{ SUPPLIER_FLAG : raises
+    SUPPLIER ||--o{ SUPPLIER_FLAG : "is flagged in"
+    TOY ||--o| TOY_STATUS : "has (when affected)"
+```
+
+The trace that drives every feature runs **toy → BOM line → part → part source → factory → supplier**. A toy is affected when any of its parts has a source whose supplier the Finisher flagged.
+
+How the data is cleaned (details in `specs/2026-12-07-data-discovery/`):
+
+- **A toy code shared by two Finishers** (5 codes) becomes two toy records, unique on `(toy_code, finisher_id)`. Each has its own ID, so one Finisher's toy URL never resolves to the other's.
+- **A part ID with two suppliers** (22 parts) becomes one part with two sources (`part_source`). Flagging either supplier affects the part, because the data does not say which supplier made which units. The Affected toys page names the other supplier, so the Finisher can judge.
+- **Money** is parsed with `Decimal` and stored as integer cents (`39.5` becomes `3950`); SQLite has no exact decimal type.
+- **Missing addresses** are stored as NULL; **duplicate factory and part names** stay distinct records, since their IDs differ.
+- The seed checks every rule and loads in one transaction: a row that breaks a rule stops it with the file and line, and the database is left unchanged.
+
+### API
+
+| Method and path | What it does |
+| --- | --- |
+| `POST /auth/login` | Email and password for a signed token (JWT, 60 minutes) |
+| `GET /auth/me` | The logged-in user and their Finisher |
+| `GET /toys`, `GET /toys/{id}` | Your toys; one toy with its full chain to suppliers |
+| `GET /suppliers?all=` | Suppliers in your toys (or every supplier), each with your flag |
+| `PUT /suppliers/{id}/flag` | Flag a supplier, with an optional note; flagging again keeps the first flag |
+| `DELETE /suppliers/{id}/flag` | Unflag (204); also clears the status of toys no longer affected |
+| `GET /affected-toys` | Your affected toys, each with every path to a flagged supplier |
+| `PUT /affected-toys/{id}/status` | Set a toy's recall status |
+| `GET /exposure-summary` | Counts for the Summary page, from the same trace |
+
+Conventions: request and response bodies are Pydantic models; anything outside your own data answers **404, never 403**, so the API does not reveal that another Finisher's toy or flag exists; writes are idempotent where it makes sense (flag, status).
+
+### Isolation
+
+The assignment assesses that the API enforces data isolation. It rests on three things:
+
+1. **One dependency decides the Finisher.** `get_current_finisher_id` (`app/auth.py`) checks the token, loads the user from the database and returns that user's `finisher_id`. It never reads a Finisher from the token's claims, a path or a query parameter, so a client has nothing to tamper with.
+2. **One module runs the queries.** Every function in `app/scoping.py` takes `finisher_id` as a required argument and filters by it; routes call these functions instead of querying directly.
+3. **Tests that fail on a leak.** A route-inventory test (`tests/test_route_scoping.py`) fails if any non-public route does not depend on the Finisher dependency. Every endpoint that touches Finisher data has tests proving FIN-001 cannot read or change FIN-002's data, and the reverse.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant R as Route (app/api)
+    participant D as get_current_finisher_id
+    participant S as scoping.py
+    participant DB as SQLite
+    B->>R: GET /affected-toys (Bearer token)
+    R->>D: resolve the caller
+    D->>DB: load the user from the token's user ID
+    D-->>R: finisher_id (401 if the token is missing or bad)
+    R->>S: list_affected_toys(session, finisher_id)
+    S->>DB: one query, filtered by finisher_id
+    DB-->>S: only this Finisher's rows
+    S-->>R: affected toys
+    R-->>B: JSON (Pydantic model)
+```
+
+The frontend only shows what the API returns; it filters nothing for security. It keeps the token in `sessionStorage` and clears its cache on login and logout, so one Finisher's data never shows to the next user of the same tab.
+
+### Key decisions and trade-offs
+
+- **SQLite, tables created by the seed.** No infrastructure for a small dataset, at the cost of migrations: a new table means a reseed (see [Reseed after pulling a new version](#reseed-after-pulling-a-new-version)).
+- **One definition of "affected".** The Affected toys page, the recall statuses and the Summary all come from one function, `list_affected_toys`, which runs one query; the Summary counts its result, so the numbers cannot disagree with the trace.
+- **Flags and statuses belong to a Finisher.** Two Finishers using the same supplier flag it separately and never see each other's flags. A status exists only while its toy is affected: unflagging removes the status of toys no longer reached by a flag.
+- **Dual-sourced parts count as affected** if either supplier is flagged (see Data model). The cautious choice for child labor exposure; the page shows the other supplier.
+- **Only suppliers in your toys can be flagged.** "Show all suppliers" lists the rest for context, without a Flag button.
+- **Search runs in the browser.** Each Finisher has 35 to 42 toys and about 50 suppliers, so filtering the loaded list is instant and adds no API surface. Server-side search would be the next step for a larger catalogue.
+- **The frontend stays current by invalidation.** After a flag, unflag or status change, TanStack Query refetches every page that shows it; tests prove each refresh happens.
+- **Spec-driven, phase by phase.** Each roadmap phase had a spec before code, its own branch and a pull request; plan groups were committed one at a time with tests green.
+
+### Left out
+
+- From the assignment and mission: deployment, real-time updates, alerting and notifications, sign up and password reset, roles, and Retailer and Basic Materials views. Real-time updates and alerting would be needed in a real product.
+- **Migrations**, a production database and production secrets (the dev defaults are documented under [Settings](#settings)).
+- **Value at risk** (units or revenue of affected toys) on the Summary, a per-supplier breakdown, and filters on Affected toys.
+- **Audit history:** a flag or status keeps only who changed it last and when.
