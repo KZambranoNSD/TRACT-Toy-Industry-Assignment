@@ -230,9 +230,11 @@ Changing the seed password needs a reseed; changing the JWT secret invalidates e
 
 ### Tests and checks
 
+From the repo root:
+
 ```bash
-cd backend && uv run pytest && uv run ruff check . && uv run ruff format --check .
-cd frontend && npm test -- --run && npm run lint && npm run format:check && npm run build
+(cd backend && uv run pytest && uv run ruff check . && uv run ruff format --check .)
+(cd frontend && npm test -- --run && npm run lint && npm run format:check && npm run build)
 ```
 
 The backend tests use small fixture CSVs in `backend/tests/fixtures/`; a few also check the real data and are skipped when `data/` is missing.
