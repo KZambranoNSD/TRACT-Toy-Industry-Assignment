@@ -144,6 +144,12 @@ curl -s -X PUT localhost:8000/affected-toys/<toy id>/status -H "Authorization: B
 curl -s -X DELETE localhost:8000/suppliers/SUP-004/flag -H "Authorization: Bearer $TOKEN"
 ```
 
+`GET /exposure-summary` gives the same numbers as the Summary page, counted from the affected toys above:
+
+```bash
+curl -s localhost:8000/exposure-summary -H "Authorization: Bearer $TOKEN"
+```
+
 Tokens are signed JWTs (HS256) valid for 60 minutes. Anywhere other than your own machine, set these before seeding and starting the API:
 
 | Variable | Purpose | Default |
@@ -175,7 +181,8 @@ The app runs at http://localhost:5173. To point it at a different API, copy `.en
 6. **Affected toys** (in the header, or click a "Flagged" badge on Suppliers) lists your toys that use a part made for a supplier you flagged. Each toy shows every path back to that supplier: the part and how many go into the toy, the factory that makes it (city, country), and the flagged supplier. Click a toy's name for its full detail page. A part made for two suppliers counts as affected if either of them is flagged, because the data does not say which supplier made which units; the path then names the other supplier, e.g. "Also made for Keyuan Works (not flagged)". Only your own Finisher's flags and toys appear, and the page updates as soon as you flag a supplier.
 7. **Track each affected toy** with the **Status** dropdown on Affected toys. A newly affected toy starts at **Orders halted** (you have stopped ordering from the flagged supplier); move it to **Recall in progress** while retailers return it, then **Recalled**. The change saves at once and shows who made it and when. Any status can be picked at any time, so a mistake can be undone. A toy hit by two flagged suppliers has one status.
 8. **Unflag a supplier** with **Unflag** next to its "Flagged" badge on Suppliers, then **Confirm**. Its toys drop off Affected toys, and any toy no longer affected by one of your flags loses its status; flagging again starts it at Orders halted. A toy still affected through another flagged supplier keeps its status.
-9. **Log out** in the header ends the session. The login is kept for the browser tab (`sessionStorage`): it survives a refresh and ends when the tab closes. When the token expires (after 60 minutes), the next request sends you back to the login page.
+9. **Summary** (in the header) shows your exposure at a glance, each number out of your total: **toys affected**, **parts affected** (distinct parts on the paths to a flagged supplier; a part in several affected toys counts once) and **suppliers flagged** (out of the suppliers used in your toys). Below them, how many affected toys are Orders halted, Recall in progress and Recalled. The numbers are counted from the same data as Affected toys, so the two always agree; click any number to open Affected toys. The page updates as soon as you flag, unflag or change a status.
+10. **Log out** in the header ends the session. The login is kept for the browser tab (`sessionStorage`): it survives a refresh and ends when the tab closes. When the token expires (after 60 minutes), the next request sends you back to the login page.
 
 ### Tests and checks
 
