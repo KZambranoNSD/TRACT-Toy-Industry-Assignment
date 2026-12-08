@@ -3,12 +3,14 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import settings
+from app.auth import create_access_token
 from app.db import Base, get_session, make_engine
 from app.main import app
-from app.seed import seed
+from app.models import User
+from app.seed import seed, user_email
 
 VALID_DIR = Path(__file__).parent / "fixtures" / "valid"
 
@@ -76,18 +78,20 @@ def client(seeded_engine):
 
 
 @pytest.fixture
-def finisher_headers(client) -> dict[str, dict[str, str]]:
-    """Bearer headers per Finisher, for the isolation test every endpoint needs."""
+def finisher_headers(seeded_engine) -> dict[str, dict[str, str]]:
+    """Bearer headers per Finisher, for the isolation test every endpoint needs.
+
+    Tokens are signed directly for each seeded user rather than through
+    /auth/login, whose scrypt check made this fixture the suite's main cost.
+    Requests still pass the same token and user dependency; the login itself
+    is tested in test_api_auth.py.
+    """
     headers = {}
-    for finisher_id in ("FIN-001", "FIN-002"):
-        response = client.post(
-            "/auth/login",
-            json={
-                "email": f"{finisher_id.lower()}@tract.local",
-                "password": settings.seed_password,
-            },
-        )
-        headers[finisher_id] = {
-            "Authorization": f"Bearer {response.json()['access_token']}"
-        }
+    with Session(seeded_engine) as session:
+        for finisher_id in ("FIN-001", "FIN-002"):
+            user_id = session.scalar(
+                select(User.user_id).where(User.email == user_email(finisher_id))
+            )
+            token = create_access_token(user_id)
+            headers[finisher_id] = {"Authorization": f"Bearer {token}"}
     return headers
