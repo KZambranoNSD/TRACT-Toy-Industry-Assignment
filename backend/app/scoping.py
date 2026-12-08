@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import groupby
 
-from sqlalchemy import ColumnElement, Select, delete, select
+from sqlalchemy import ColumnElement, Select, delete, distinct, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -318,6 +318,53 @@ def set_toy_status(
             # A concurrent request created the row first: update theirs.
             session.rollback()
     raise RuntimeError(f"could not save the status of toy {toy_id}")
+
+
+@dataclass(frozen=True)
+class ExposureSummary:
+    affected_toys: int
+    total_toys: int  # The Finisher's toys.
+    affected_parts: int  # Distinct parts on the affected toys' paths.
+    total_parts: int  # Distinct parts in the Finisher's toys.
+    flagged_suppliers: int  # Distinct suppliers on those paths.
+    total_suppliers: int  # Suppliers in the Finisher's chain.
+    by_status: dict[RecallStatus, int]  # Affected toys per status; all present.
+
+
+def summarize_exposure(session: Session, finisher_id: str) -> ExposureSummary:
+    """The Finisher's exposure in numbers (specs/2026-12-08-exposure-summary).
+
+    The affected numbers are counted from list_affected_toys, the same trace
+    the Affected toys page shows, so the two cannot disagree. Every flagged
+    supplier is on some path, as a flag is only possible inside the chain.
+    """
+    affected = list_affected_toys(session, finisher_id)
+    paths = [path for toy in affected for path in toy.paths]
+    by_status = dict.fromkeys(RecallStatus, 0)
+    for toy in affected:
+        status = toy.status.status if toy.status else RecallStatus.ORDERS_HALTED
+        by_status[RecallStatus(status)] += 1
+
+    total_toys = session.scalar(
+        select(func.count()).select_from(Toy).where(Toy.finisher_id == finisher_id)
+    )
+    total_parts = session.scalar(
+        select(func.count(distinct(BomLine.part_id)))
+        .join(Toy, Toy.id == BomLine.toy_id)
+        .where(Toy.finisher_id == finisher_id)
+    )
+    total_suppliers = session.scalar(
+        select(func.count()).select_from(_chain_supplier_ids(finisher_id).subquery())
+    )
+    return ExposureSummary(
+        affected_toys=len(affected),
+        total_toys=total_toys or 0,
+        affected_parts=len({path.part.part_id for path in paths}),
+        total_parts=total_parts or 0,
+        flagged_suppliers=len({path.supplier.supplier_id for path in paths}),
+        total_suppliers=total_suppliers or 0,
+        by_status=by_status,
+    )
 
 
 def unflag_supplier(session: Session, finisher_id: str, supplier_id: str) -> bool:
