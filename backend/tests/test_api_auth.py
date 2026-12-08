@@ -124,7 +124,7 @@ def test_finisher_comes_from_the_user_not_the_request(client):
     assert response.json()["finisher_id"] == "FIN-001"
 
 
-def test_finisher_headers_fixture_logs_in_both_finishers(client, finisher_headers):
+def test_finisher_headers_fixture_signs_in_both_finishers(client, finisher_headers):
     for finisher_id, headers in finisher_headers.items():
         response = client.get("/auth/me", headers=headers)
         assert response.json()["finisher_id"] == finisher_id

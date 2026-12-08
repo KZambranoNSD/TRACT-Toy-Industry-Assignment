@@ -22,6 +22,7 @@ from app.scoping import (
     list_suppliers,
     list_toys,
     set_toy_status,
+    summarize_exposure,
     unflag_supplier,
 )
 
@@ -300,6 +301,7 @@ def test_every_scoping_function_requires_finisher_id():
         list_affected_toys,
         unflag_supplier,
         set_toy_status,
+        summarize_exposure,
     ):
         parameter = inspect.signature(function).parameters["finisher_id"]
         assert parameter.default is inspect.Parameter.empty, function.__name__
@@ -393,3 +395,68 @@ def test_unflag_never_touches_another_finishers_statuses(db):
     assert statuses(db, "FIN-001") == []
     assert statuses(db, "FIN-002") == [toy_id(db, "TOY-0001", "FIN-002")]
     assert set(flags_by_supplier(db, "FIN-002")) == {"SUP-001"}
+
+
+# Exposure summary (specs/2026-12-08-exposure-summary).
+
+
+def counts(db: Session, finisher_id: str) -> tuple:
+    """(affected toys, parts, suppliers, (halted, in progress, recalled))."""
+    s = summarize_exposure(db, finisher_id)
+    return (
+        s.affected_toys,
+        s.affected_parts,
+        s.flagged_suppliers,
+        tuple(s.by_status[status] for status in RecallStatus),
+    )
+
+
+def test_summary_totals_are_the_finishers_own(db):
+    fin1 = summarize_exposure(db, "FIN-001")
+    fin2 = summarize_exposure(db, "FIN-002")
+
+    assert (fin1.total_toys, fin1.total_parts, fin1.total_suppliers) == (1, 2, 2)
+    assert (fin2.total_toys, fin2.total_parts, fin2.total_suppliers) == (2, 4, 3)
+
+
+def test_nothing_flagged_counts_zero(db):
+    assert counts(db, "FIN-001") == (0, 0, 0, (0, 0, 0))
+
+
+def test_summary_counts_one_flag(db):
+    flag(db, "FIN-001", "SUP-001")
+
+    assert counts(db, "FIN-001") == (1, 2, 1, (1, 0, 0))
+
+
+def test_a_part_in_two_affected_toys_counts_once(db):
+    # FIN-002's TOY-0001 and TOY-0002 both use PRT-0002.
+    flag(db, "FIN-002", "SUP-001")
+
+    assert counts(db, "FIN-002") == (2, 3, 1, (2, 0, 0))
+
+
+def test_a_dual_sourced_part_counts_once_with_both_suppliers(db):
+    flag(db, "FIN-001", "SUP-001")
+    flag(db, "FIN-001", "SUP-002")
+
+    assert counts(db, "FIN-001") == (1, 2, 2, (1, 0, 0))
+
+
+def test_status_counts_follow_status_changes_and_unflag(db):
+    flag(db, "FIN-002", "SUP-001")
+    toy = toy_id(db, "TOY-0002", "FIN-002")
+
+    set_toy_status(db, "FIN-002", toy, RecallStatus.RECALLED, "fin-002@tract.local")
+    assert counts(db, "FIN-002")[3] == (1, 0, 1)
+
+    unflag_supplier(db, "FIN-002", "SUP-001")
+    assert counts(db, "FIN-002") == (0, 0, 0, (0, 0, 0))
+
+
+def test_summary_never_counts_another_finishers_flags_or_statuses(db):
+    flag(db, "FIN-001", "SUP-001")
+    toy = toy_id(db, "TOY-0001", "FIN-001")
+    set_toy_status(db, "FIN-001", toy, RecallStatus.RECALLED, "fin-001@tract.local")
+
+    assert counts(db, "FIN-002") == (0, 0, 0, (0, 0, 0))

@@ -114,7 +114,10 @@ function StatusCell({ toy }: { toy: AffectedToy }) {
     mutationFn: (status: RecallStatus) => setToyStatus(toy.id, status),
     // Stays pending until the list is refetched, so the value never flickers.
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ['affected-toys'] }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['affected-toys'] }),
+        queryClient.invalidateQueries({ queryKey: ['exposure-summary'] }),
+      ]),
   })
 
   return (

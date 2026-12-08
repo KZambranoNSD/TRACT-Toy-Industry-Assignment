@@ -213,3 +213,18 @@ export function setToyStatus(
     body: JSON.stringify({ status }),
   })
 }
+
+/** Your exposure in numbers, counted from the same trace as getAffectedToys. */
+export type ExposureSummary = {
+  affected_toys: number
+  total_toys: number
+  affected_parts: number // Distinct parts on the affected toys' paths.
+  total_parts: number
+  flagged_suppliers: number
+  total_suppliers: number // Suppliers used in your toys.
+  by_status: Record<RecallStatus, number> // All three present.
+}
+
+export function getExposureSummary(): Promise<ExposureSummary> {
+  return request('/exposure-summary')
+}
