@@ -119,6 +119,7 @@ function invalidateFlagViews(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: ['suppliers'] }),
     queryClient.invalidateQueries({ queryKey: ['toy'] }),
     queryClient.invalidateQueries({ queryKey: ['affected-toys'] }),
+    queryClient.invalidateQueries({ queryKey: ['exposure-summary'] }),
   ])
 }
 
