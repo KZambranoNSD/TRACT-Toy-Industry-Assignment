@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.auth import CurrentFinisherId, get_current_user
 from app.db import get_session
 from app.models import NOTE_MAX_LENGTH, SupplierFlag, User
-from app.scoping import flag_supplier, list_suppliers
+from app.scoping import flag_supplier, list_suppliers, unflag_supplier
 
 router = APIRouter(tags=["suppliers"])
 
@@ -90,3 +90,20 @@ def put_supplier_flag(
             status_code=status.HTTP_404_NOT_FOUND, detail="Supplier not found"
         )
     return _flag_out(flag)
+
+
+@router.delete("/suppliers/{supplier_id}/flag", status_code=status.HTTP_204_NO_CONTENT)
+def delete_supplier_flag(
+    supplier_id: str,
+    finisher_id: CurrentFinisherId,
+    session: Annotated[Session, Depends(get_session)],
+) -> None:
+    """Unflag a supplier; toys no longer affected lose their recall status.
+
+    404 when the caller has no flag on it: an unknown supplier, one outside
+    the chain and one only another Finisher flagged look the same.
+    """
+    if not unflag_supplier(session, finisher_id, supplier_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Flag not found"
+        )

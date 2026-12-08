@@ -63,11 +63,29 @@ export type AffectedPath = {
   alternatives: { supplier_id: string; name: string }[]
 }
 
+/** Where an affected toy is, in order. Any status may follow any other. */
+export type RecallStatus = 'orders_halted' | 'recall_in_progress' | 'recalled'
+
+export const RECALL_STATUS_LABELS: Record<RecallStatus, string> = {
+  orders_halted: 'Orders halted',
+  recall_in_progress: 'Recall in progress',
+  recalled: 'Recalled',
+}
+
 export type AffectedToy = {
   id: number
   toy_code: string
   name: string
   paths: AffectedPath[] // By part ID, then factory ID.
+  status: RecallStatus // orders_halted until you set another.
+  status_updated_at: string | null // ISO 8601, UTC; null until set.
+  status_updated_by: string | null
+}
+
+export type ToyStatus = {
+  status: RecallStatus
+  updated_at: string
+  updated_by: string
 }
 
 export type Supplier = {
@@ -117,6 +135,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     throw new ApiError(response.status, await errorMessage(response))
   }
+  // 204 No Content (e.g. unflag) has no body to parse.
+  if (response.status === 204) return undefined as T
   return response.json()
 }
 
@@ -169,5 +189,27 @@ export function flagSupplier(
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ note: note.trim() || null }),
+  })
+}
+
+/**
+ * Unflag a supplier you flagged. Toys no longer affected by any of your flags
+ * lose their recall status.
+ */
+export function unflagSupplier(supplierId: string): Promise<void> {
+  return request(`/suppliers/${encodeURIComponent(supplierId)}/flag`, {
+    method: 'DELETE',
+  })
+}
+
+/** Set the recall status of one of your affected toys. */
+export function setToyStatus(
+  toyId: number,
+  status: RecallStatus,
+): Promise<ToyStatus> {
+  return request(`/affected-toys/${toyId}/status`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
   })
 }

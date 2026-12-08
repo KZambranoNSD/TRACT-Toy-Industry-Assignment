@@ -1,6 +1,14 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { getAffectedToys, type AffectedPath } from '../api/client'
+import {
+  getAffectedToys,
+  RECALL_STATUS_LABELS,
+  setToyStatus,
+  type AffectedPath,
+  type AffectedToy,
+  type RecallStatus,
+} from '../api/client'
+import { formatDate } from '../format'
 
 function pathLabel({ part, factory, supplier }: AffectedPath): string {
   const place = [factory.city, factory.country].filter(Boolean).join(', ')
@@ -51,6 +59,7 @@ export default function AffectedToysPage() {
             <tr>
               <th scope="col">Code</th>
               <th scope="col">Toy</th>
+              <th scope="col">Status</th>
               <th scope="col">Part → made at → for flagged supplier</th>
             </tr>
           </thead>
@@ -60,6 +69,9 @@ export default function AffectedToysPage() {
                 <td className="code">{toy.toy_code}</td>
                 <td>
                   <Link to={`/toys/${toy.id}`}>{toy.name}</Link>
+                </td>
+                <td>
+                  <StatusCell toy={toy} />
                 </td>
                 <td>
                   <ul className="sources">
@@ -89,5 +101,44 @@ export default function AffectedToysPage() {
         </table>
       )}
     </section>
+  )
+}
+
+/**
+ * The toy's recall status as a dropdown; a change saves at once. Any status
+ * may follow any other, so a mis-click can be undone.
+ */
+function StatusCell({ toy }: { toy: AffectedToy }) {
+  const queryClient = useQueryClient()
+  const mutation = useMutation({
+    mutationFn: (status: RecallStatus) => setToyStatus(toy.id, status),
+    // Stays pending until the list is refetched, so the value never flickers.
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ['affected-toys'] }),
+  })
+
+  return (
+    <div>
+      <select
+        aria-label={`Status for ${toy.name}`}
+        value={mutation.isPending ? mutation.variables : toy.status}
+        disabled={mutation.isPending}
+        onChange={(e) => mutation.mutate(e.target.value as RecallStatus)}
+      >
+        {Object.entries(RECALL_STATUS_LABELS).map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+      {toy.status_updated_at && (
+        <p className="muted flag-note">
+          Updated {formatDate(toy.status_updated_at)} by {toy.status_updated_by}
+        </p>
+      )}
+      {mutation.error && (
+        <p role="alert">Could not save the status: {mutation.error.message}</p>
+      )}
+    </div>
   )
 }

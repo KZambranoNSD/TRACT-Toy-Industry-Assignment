@@ -4,6 +4,7 @@ Trace path: finisher -> toy -> bom_line -> part -> part_source -> factory -> sup
 """
 
 from datetime import datetime
+from enum import StrEnum
 
 from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -156,3 +157,35 @@ class SupplierFlag(Base):
     flagged_at: Mapped[datetime]  # UTC; SQLite stores it without the offset.
     flagged_by: Mapped[str]  # The user's email: users are rebuilt on reseed.
     note: Mapped[str | None]
+
+
+class RecallStatus(StrEnum):
+    """Where an affected toy is, in order (specs/2026-12-07-unflag-recall)."""
+
+    ORDERS_HALTED = "orders_halted"  # The default: no toy_status row yet.
+    RECALL_IN_PROGRESS = "recall_in_progress"
+    RECALLED = "recalled"
+
+
+class ToyStatus(Base):
+    """A Finisher's recall status for one of its affected toys.
+
+    A row exists only once a status was set; it is deleted when the toy is no
+    longer affected by any of the Finisher's flags.
+    """
+
+    __tablename__ = "toy_status"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ({})".format(", ".join(f"'{s}'" for s in RecallStatus)),
+            name="status_known",
+        ),
+    )
+
+    toy_id: Mapped[int] = mapped_column(ForeignKey("toy.id"), primary_key=True)
+    finisher_id: Mapped[str] = mapped_column(
+        ForeignKey("finisher.finisher_id"), index=True
+    )
+    status: Mapped[str]  # A RecallStatus value.
+    updated_at: Mapped[datetime]  # UTC; SQLite stores it without the offset.
+    updated_by: Mapped[str]  # The user's email: users are rebuilt on reseed.

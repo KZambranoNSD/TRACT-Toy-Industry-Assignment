@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import groupby
 
-from sqlalchemy import Select, select
+from sqlalchemy import ColumnElement, Select, delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -20,9 +20,11 @@ from app.models import (
     Factory,
     Part,
     PartSource,
+    RecallStatus,
     Supplier,
     SupplierFlag,
     Toy,
+    ToyStatus,
 )
 
 
@@ -187,6 +189,40 @@ class AffectedPath:
 class AffectedToy:
     toy: Toy
     paths: list[AffectedPath]  # By part ID, then factory ID; never empty.
+    status: ToyStatus | None  # The caller's; None means "orders halted".
+
+
+def _own_flag(finisher_id: str) -> ColumnElement[bool]:
+    """Join condition: the Finisher's own flag on the joined supplier."""
+    return (SupplierFlag.supplier_id == Supplier.supplier_id) & (
+        SupplierFlag.finisher_id == finisher_id
+    )
+
+
+def _flagged_part_ids(finisher_id: str) -> Select[tuple[str]]:
+    """Parts with at least one source made for a supplier the Finisher flagged."""
+    return (
+        select(PartSource.part_id)
+        .join(Factory, Factory.factory_id == PartSource.factory_id)
+        .join(Supplier, Supplier.supplier_id == Factory.supplier_id)
+        .join(SupplierFlag, _own_flag(finisher_id))
+        # Self-contained: an outer query joining the same tables would
+        # otherwise correlate them into this subquery.
+        .correlate(None)
+    )
+
+
+def _affected_toy_ids(finisher_id: str) -> Select[tuple[int]]:
+    """The Finisher's toys that use a part with a flagged source."""
+    return (
+        select(BomLine.toy_id)
+        .join(Toy, Toy.id == BomLine.toy_id)
+        .where(
+            Toy.finisher_id == finisher_id,
+            BomLine.part_id.in_(_flagged_part_ids(finisher_id)),
+        )
+        .correlate(None)
+    )
 
 
 def list_affected_toys(session: Session, finisher_id: str) -> list[AffectedToy]:
@@ -197,20 +233,14 @@ def list_affected_toys(session: Session, finisher_id: str) -> list[AffectedToy]:
     One statement: every source of each such part, with the caller's flag or
     NULL; flagged sources become paths, unflagged ones their alternatives.
     """
-    own_flag = (SupplierFlag.supplier_id == Supplier.supplier_id) & (
-        SupplierFlag.finisher_id == finisher_id
-    )
-    flagged_parts = (
-        select(PartSource.part_id)
-        .join(Factory, Factory.factory_id == PartSource.factory_id)
-        .join(Supplier, Supplier.supplier_id == Factory.supplier_id)
-        .join(SupplierFlag, own_flag)
-        # Self-contained: the outer query joins the same tables, which would
-        # otherwise be correlated into this subquery.
-        .correlate(None)
-    )
+    own_flag = _own_flag(finisher_id)
+    flagged_parts = _flagged_part_ids(finisher_id)
     rows = session.execute(
-        select(Toy, BomLine, Part, Factory, Supplier, SupplierFlag)
+        select(Toy, ToyStatus, BomLine, Part, Factory, Supplier, SupplierFlag)
+        .outerjoin(
+            ToyStatus,
+            (ToyStatus.toy_id == Toy.id) & (ToyStatus.finisher_id == finisher_id),
+        )
         .join(BomLine, BomLine.toy_id == Toy.id)
         .join(Part, Part.part_id == BomLine.part_id)
         .join(PartSource, PartSource.part_id == Part.part_id)
@@ -223,7 +253,9 @@ def list_affected_toys(session: Session, finisher_id: str) -> list[AffectedToy]:
 
     affected = []
     # Rows arrive sorted by toy, then part, so groupby sees each group once.
-    for toy, toy_rows in groupby(rows, key=lambda row: row.Toy):
+    for (toy, toy_status), toy_rows in groupby(
+        rows, key=lambda row: (row.Toy, row.ToyStatus)
+    ):
         paths = []
         for line, part_rows in groupby(toy_rows, key=lambda row: row.BomLine):
             sources = list(part_rows)
@@ -246,8 +278,68 @@ def list_affected_toys(session: Session, finisher_id: str) -> list[AffectedToy]:
                 for row in sources
                 if row.SupplierFlag is not None
             ]
-        affected.append(AffectedToy(toy=toy, paths=paths))
+        affected.append(AffectedToy(toy=toy, paths=paths, status=toy_status))
     return affected
+
+
+def set_toy_status(
+    session: Session,
+    finisher_id: str,
+    toy_id: int,
+    status: RecallStatus,
+    updated_by: str,
+) -> ToyStatus | None:
+    """Set the recall status of one of the Finisher's affected toys and commit.
+
+    None if the toy is not the Finisher's or is not affected by its flags:
+    only affected toys have a status. Any status may follow any other.
+    """
+    affected = session.scalar(
+        select(Toy.id).where(
+            Toy.id == toy_id,
+            Toy.finisher_id == finisher_id,
+            Toy.id.in_(_affected_toy_ids(finisher_id)),
+        )
+    )
+    if affected is None:
+        return None
+    for _attempt in range(2):
+        row = session.get(ToyStatus, toy_id) or ToyStatus(
+            toy_id=toy_id, finisher_id=finisher_id
+        )
+        row.status = status
+        row.updated_at = datetime.now(UTC)
+        row.updated_by = updated_by
+        session.add(row)
+        try:
+            session.commit()
+            return row
+        except IntegrityError:
+            # A concurrent request created the row first: update theirs.
+            session.rollback()
+    raise RuntimeError(f"could not save the status of toy {toy_id}")
+
+
+def unflag_supplier(session: Session, finisher_id: str, supplier_id: str) -> bool:
+    """Remove the Finisher's flag and commit; False if it has no such flag.
+
+    In the same transaction, the Finisher's toy statuses for toys no longer
+    affected by any of its flags are deleted, so a later flag starts afresh.
+    A toy still affected through another flag keeps its status.
+    """
+    flag = _get_flag(session, finisher_id, supplier_id)
+    if flag is None:
+        return False
+    session.delete(flag)
+    session.flush()  # The affected-toys subquery below must not see the flag.
+    session.execute(
+        delete(ToyStatus).where(
+            ToyStatus.finisher_id == finisher_id,
+            ToyStatus.toy_id.not_in(_affected_toy_ids(finisher_id)),
+        )
+    )
+    session.commit()
+    return True
 
 
 def flags_by_supplier(session: Session, finisher_id: str) -> dict[str, SupplierFlag]:

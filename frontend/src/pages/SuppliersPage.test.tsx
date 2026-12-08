@@ -198,7 +198,9 @@ test('a flagged supplier shows the badge and no Flag button', async () => {
 
   const table = await screen.findByRole('table', { name: '1 supplier' })
   expect(within(table).getByText('Flagged')).toBeInTheDocument()
-  expect(within(table).queryByRole('button')).not.toBeInTheDocument()
+  expect(
+    within(table).queryByRole('button', { name: 'Flag Orient Components' }),
+  ).not.toBeInTheDocument()
 })
 
 test('suppliers outside your toys have no Flag button', async () => {
@@ -274,6 +276,9 @@ test('after flagging, the Affected toys page shows the new toy without a reload'
         alternatives: [],
       },
     ],
+    status: 'orders_halted',
+    status_updated_at: null,
+    status_updated_by: null,
   }
   const fetchMock = stubApi({
     'GET /auth/me': () => json(ME),
@@ -306,4 +311,121 @@ test('after flagging, the Affected toys page shows the new toy without a reload'
       String(url).endsWith('/affected-toys'),
     ).length,
   ).toBeGreaterThanOrEqual(2)
+})
+
+// Unflag (specs/2026-12-07-unflag-recall).
+
+/** A fake API whose flag on SUP-001 is gone once DELETE succeeds. */
+function stubUnflaggable(remove: () => Response) {
+  let flag: typeof FLAG | null = FLAG
+  const fetchMock = stubApi({
+    'GET /auth/me': () => json(ME),
+    'GET /suppliers?all=false': () => json([{ ...MINE[0], flag }]),
+    'GET /affected-toys': () => json(flag ? [AFFECTED_TOY] : []),
+    'DELETE /suppliers/SUP-001/flag': () => {
+      const response = remove()
+      if (response.ok) flag = null
+      return response
+    },
+  })
+  const deletes = () =>
+    fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')
+  return { deletes }
+}
+
+const AFFECTED_TOY = {
+  id: 1,
+  toy_code: 'TOY-0001',
+  name: 'Comet Fort',
+  paths: [
+    {
+      part: { part_id: 'PRT-0001', name: 'wheel', quantity: 4 },
+      factory: {
+        factory_id: 'FAC-0001',
+        name: 'Orient — Rayong Plant',
+        city: 'Rayong',
+        country: 'Thailand',
+      },
+      supplier: { ...MINE[0], flag: FLAG },
+      alternatives: [],
+    },
+  ],
+  status: 'recalled',
+  status_updated_at: '2026-12-07T12:00:00Z',
+  status_updated_by: 'fin-001@tract.local',
+}
+
+test('Confirm unflags the supplier and the Flag button returns', async () => {
+  const { deletes } = stubUnflaggable(() => new Response(null, { status: 204 }))
+  renderApp('/suppliers')
+  const user = userEvent.setup()
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Unflag Orient Components' }),
+  )
+  expect(
+    screen.getByText(
+      'Unflag Orient Components? Toys no longer affected lose their recall status.',
+    ),
+  ).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+  expect(
+    await screen.findByRole('button', { name: 'Flag Orient Components' }),
+  ).toBeInTheDocument()
+  expect(screen.queryByText('Flagged')).not.toBeInTheDocument()
+  expect(deletes()).toHaveLength(1)
+})
+
+test('Cancel keeps the flag and sends nothing', async () => {
+  const { deletes } = stubUnflaggable(() => new Response(null, { status: 204 }))
+  renderApp('/suppliers')
+  const user = userEvent.setup()
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Unflag Orient Components' }),
+  )
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+  expect(screen.getByText('Flagged')).toBeInTheDocument()
+  expect(
+    screen.getByRole('button', { name: 'Unflag Orient Components' }),
+  ).toBeInTheDocument()
+  expect(deletes()).toHaveLength(0)
+})
+
+test('an unflag error is shown inline and the flag stays', async () => {
+  stubUnflaggable(() => json({ detail: 'Flag not found' }, 404))
+  renderApp('/suppliers')
+  const user = userEvent.setup()
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Unflag Orient Components' }),
+  )
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Could not unflag: Flag not found',
+  )
+  expect(screen.getByText('Flagged')).toBeInTheDocument()
+})
+
+test('after unflagging, the Affected toys page drops the toy without a reload', async () => {
+  stubUnflaggable(() => new Response(null, { status: 204 }))
+  // Data never goes stale, so only the unflag's invalidation can refetch it.
+  renderApp('/affected-toys', { staleTime: Infinity })
+  const user = userEvent.setup()
+  expect(
+    await screen.findByRole('table', { name: '1 affected toy' }),
+  ).toBeInTheDocument()
+
+  await user.click(screen.getByRole('link', { name: 'Suppliers' }))
+  await user.click(
+    await screen.findByRole('button', { name: 'Unflag Orient Components' }),
+  )
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+  await screen.findByRole('button', { name: 'Flag Orient Components' })
+  await user.click(screen.getByRole('link', { name: 'Affected toys' }))
+
+  expect(await screen.findByText(/No toys are affected/)).toBeInTheDocument()
 })

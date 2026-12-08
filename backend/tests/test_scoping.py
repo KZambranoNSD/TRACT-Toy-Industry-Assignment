@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
-from app.models import SupplierFlag, Toy
+from app.models import RecallStatus, SupplierFlag, Toy, ToyStatus
 from app.scoping import (
     flag_supplier,
     flags_by_supplier,
@@ -21,6 +21,8 @@ from app.scoping import (
     list_affected_toys,
     list_suppliers,
     list_toys,
+    set_toy_status,
+    unflag_supplier,
 )
 
 
@@ -262,6 +264,8 @@ def test_another_finishers_flag_never_affects_your_toys(db):
 def test_affected_toys_take_one_query(db):
     flag(db, "FIN-001", "SUP-001")
     flag(db, "FIN-001", "SUP-002")
+    toy = toy_id(db, "TOY-0001", "FIN-001")
+    set_toy_status(db, "FIN-001", toy, RecallStatus.RECALLED, "fin-001@tract.local")
     db.expire_all()
     statements: list[str] = []
 
@@ -275,10 +279,12 @@ def test_affected_toys_take_one_query(db):
         affected = list_affected_toys(db, "FIN-001")
         # Reading the paths must not lazy-load anything either.
         trace_rows = [(p.part.name, p.supplier.name) for p in affected[0].paths]
+        status = affected[0].status.status  # Loaded in the same statement.
     finally:
         event.remove(db.get_bind(), "before_cursor_execute", count)
 
     assert len(trace_rows) == 3
+    assert status == RecallStatus.RECALLED
     assert len(statements) == 1
 
 
@@ -292,6 +298,98 @@ def test_every_scoping_function_requires_finisher_id():
         flag_supplier,
         flags_by_supplier,
         list_affected_toys,
+        unflag_supplier,
+        set_toy_status,
     ):
         parameter = inspect.signature(function).parameters["finisher_id"]
         assert parameter.default is inspect.Parameter.empty, function.__name__
+
+
+# Unflag (specs/2026-12-07-unflag-recall).
+
+
+def add_status(db: Session, finisher_id: str, toy_code: str) -> None:
+    """A status row as group 2's set_toy_status will write it."""
+    db.add(
+        ToyStatus(
+            toy_id=toy_id(db, toy_code, finisher_id),
+            finisher_id=finisher_id,
+            status=RecallStatus.RECALL_IN_PROGRESS,
+            updated_at=datetime.now(UTC),
+            updated_by=f"{finisher_id.lower()}@tract.local",
+        )
+    )
+    db.commit()
+
+
+def statuses(db: Session, finisher_id: str) -> list[int]:
+    return list(
+        db.scalars(select(ToyStatus.toy_id).where(ToyStatus.finisher_id == finisher_id))
+    )
+
+
+def test_unflag_removes_the_flag(db):
+    flag(db, "FIN-001", "SUP-001")
+
+    assert unflag_supplier(db, "FIN-001", "SUP-001") is True
+
+    assert flags_by_supplier(db, "FIN-001") == {}
+    assert list_affected_toys(db, "FIN-001") == []
+
+
+def test_unflag_keeps_status_while_another_flag_affects_the_toy(db):
+    # TOY-0001 reaches SUP-001 and SUP-002 (dual-sourced PRT-0002).
+    flag(db, "FIN-001", "SUP-001")
+    flag(db, "FIN-001", "SUP-002")
+    add_status(db, "FIN-001", "TOY-0001")
+    toy = toy_id(db, "TOY-0001", "FIN-001")
+
+    unflag_supplier(db, "FIN-001", "SUP-002")
+    assert statuses(db, "FIN-001") == [toy]
+
+    unflag_supplier(db, "FIN-001", "SUP-001")
+    assert statuses(db, "FIN-001") == []
+
+
+def test_reflag_starts_without_the_old_status(db):
+    flag(db, "FIN-001", "SUP-001")
+    add_status(db, "FIN-001", "TOY-0001")
+    unflag_supplier(db, "FIN-001", "SUP-001")
+
+    flag(db, "FIN-001", "SUP-001")
+
+    assert statuses(db, "FIN-001") == []
+
+
+@pytest.mark.parametrize(
+    "supplier_id",
+    [
+        "SUP-004",  # Flagged by FIN-002 only.
+        "SUP-002",  # In FIN-001's chain, not flagged.
+        "SUP-999",  # Unknown.
+    ],
+)
+def test_unflag_without_own_flag_is_false_and_changes_nothing(db, supplier_id):
+    flag(db, "FIN-001", "SUP-001")
+    flag(db, "FIN-002", "SUP-004")
+    add_status(db, "FIN-002", "TOY-0002")
+
+    assert unflag_supplier(db, "FIN-001", supplier_id) is False
+
+    assert set(flags_by_supplier(db, "FIN-001")) == {"SUP-001"}
+    assert set(flags_by_supplier(db, "FIN-002")) == {"SUP-004"}
+    assert statuses(db, "FIN-002") == [toy_id(db, "TOY-0002", "FIN-002")]
+
+
+def test_unflag_never_touches_another_finishers_statuses(db):
+    # Both Finishers flag SUP-001 and track their own TOY-0001 record.
+    flag(db, "FIN-001", "SUP-001")
+    flag(db, "FIN-002", "SUP-001")
+    add_status(db, "FIN-001", "TOY-0001")
+    add_status(db, "FIN-002", "TOY-0001")
+
+    unflag_supplier(db, "FIN-001", "SUP-001")
+
+    assert statuses(db, "FIN-001") == []
+    assert statuses(db, "FIN-002") == [toy_id(db, "TOY-0001", "FIN-002")]
+    assert set(flags_by_supplier(db, "FIN-002")) == {"SUP-001"}

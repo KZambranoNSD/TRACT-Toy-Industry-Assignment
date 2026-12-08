@@ -4,17 +4,18 @@ Fixtures in tests/fixtures/README.md; real-data values in
 specs/2026-12-07-affected-toys/requirements.md.
 """
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_session, make_engine
 from app.main import app
-from app.models import Toy
+from app.models import Toy, ToyStatus
 from app.seed import seed
 
 REAL_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -110,6 +111,10 @@ def test_returns_every_path_with_its_details(client, finisher_headers, seeded_en
                     ],
                 },
             ],
+            # No status set yet: orders are halted (the default).
+            "status": "orders_halted",
+            "status_updated_at": None,
+            "status_updated_by": None,
         }
     ]
 
@@ -166,3 +171,132 @@ def test_real_data_spot_check(tmp_path):
         ("PRT-0033", 8, "FAC-0018", "SUP-004", []),
         ("PRT-0249", 6, "FAC-0019", "SUP-004", []),
     ]
+
+
+# PUT /affected-toys/{id}/status (specs/2026-12-07-unflag-recall).
+
+
+def put_status(client, headers, toy: int, status: str):
+    return client.put(
+        f"/affected-toys/{toy}/status", headers=headers, json={"status": status}
+    )
+
+
+def status_rows(seeded_engine) -> int:
+    with Session(seeded_engine) as session:
+        return session.scalar(select(func.count()).select_from(ToyStatus))
+
+
+@pytest.mark.parametrize("status", ["recall_in_progress", "recalled", "orders_halted"])
+def test_status_persists_and_shows_in_the_trace(
+    client, finisher_headers, seeded_engine, status
+):
+    headers = finisher_headers["FIN-001"]
+    toy = toy_id(seeded_engine, "TOY-0001", "FIN-001")
+    flag(client, headers, "SUP-001")
+    before = datetime.now(UTC)
+
+    response = put_status(client, headers, toy, status)
+
+    assert response.status_code == 200
+    saved = response.json()
+    assert saved["status"] == status
+    assert saved["updated_by"] == "fin-001@tract.local"
+    assert datetime.fromisoformat(saved["updated_at"]) >= before
+    [row] = affected(client, headers)
+    assert (
+        row["status"],
+        row["status_updated_at"],
+        row["status_updated_by"],
+    ) == (status, saved["updated_at"], saved["updated_by"])
+
+
+def test_status_can_move_back(client, finisher_headers, seeded_engine):
+    headers = finisher_headers["FIN-001"]
+    toy = toy_id(seeded_engine, "TOY-0001", "FIN-001")
+    flag(client, headers, "SUP-001")
+
+    put_status(client, headers, toy, "recalled")
+    response = put_status(client, headers, toy, "recall_in_progress")
+
+    assert response.status_code == 200
+    assert affected(client, headers)[0]["status"] == "recall_in_progress"
+    assert status_rows(seeded_engine) == 1
+
+
+@pytest.mark.parametrize(
+    "toy_code, finisher_id",
+    [
+        ("TOY-0002", "FIN-002"),  # Another Finisher's affected toy.
+        ("TOY-0001", "FIN-002"),  # Same code, FIN-002's record (Q1).
+    ],
+)
+def test_cannot_set_status_of_another_finishers_toy(
+    client, finisher_headers, seeded_engine, toy_code, finisher_id
+):
+    fin1 = finisher_headers["FIN-001"]
+    flag(client, fin1, "SUP-001")
+    flag(client, finisher_headers["FIN-002"], "SUP-001")
+    flag(client, finisher_headers["FIN-002"], "SUP-004")
+    other = toy_id(seeded_engine, toy_code, finisher_id)
+
+    response = put_status(client, fin1, other, "recalled")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Toy not found"}
+    assert status_rows(seeded_engine) == 0
+
+
+def test_cannot_set_status_of_an_unaffected_or_unknown_toy(
+    client, finisher_headers, seeded_engine
+):
+    headers = finisher_headers["FIN-001"]
+    own = toy_id(seeded_engine, "TOY-0001", "FIN-001")
+
+    # Nothing flagged: the own toy is not affected.
+    assert put_status(client, headers, own, "recalled").status_code == 404
+    assert put_status(client, headers, 999_999, "recalled").status_code == 404
+    assert status_rows(seeded_engine) == 0
+
+
+def test_other_finisher_never_sees_your_status(client, finisher_headers, seeded_engine):
+    fin1, fin2 = finisher_headers["FIN-001"], finisher_headers["FIN-002"]
+    flag(client, fin1, "SUP-001")
+    flag(client, fin2, "SUP-001")
+    put_status(client, fin1, toy_id(seeded_engine, "TOY-0001", "FIN-001"), "recalled")
+
+    fin2_toy = next(t for t in affected(client, fin2) if t["toy_code"] == "TOY-0001")
+    assert fin2_toy["status"] == "orders_halted"
+    assert fin2_toy["status_updated_by"] is None
+
+
+def test_unknown_status_is_rejected(client, finisher_headers, seeded_engine):
+    headers = finisher_headers["FIN-001"]
+    flag(client, headers, "SUP-001")
+    toy = toy_id(seeded_engine, "TOY-0001", "FIN-001")
+
+    assert put_status(client, headers, toy, "shipped").status_code == 422
+    assert status_rows(seeded_engine) == 0
+
+
+def test_status_requires_a_token(client, seeded_engine):
+    toy = toy_id(seeded_engine, "TOY-0001", "FIN-001")
+
+    response = client.put(f"/affected-toys/{toy}/status", json={"status": "recalled"})
+
+    assert response.status_code == 401
+    assert status_rows(seeded_engine) == 0
+
+
+def test_cors_preflight_allows_status_put(client):
+    response = client.options(
+        "/affected-toys/1/status",
+        headers={
+            "Origin": settings.cors_origin,
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "Authorization, Content-Type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert "PUT" in response.headers["access-control-allow-methods"]

@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import SupplierFlag, Toy
+from app.models import RecallStatus, SupplierFlag, Toy, ToyStatus
 
 
 def suppliers(client, headers, **params) -> dict[str, bool]:
@@ -216,3 +216,112 @@ def test_cors_preflight_allows_flag_put(client):
     assert response.status_code == 200
     assert "PUT" in response.headers["access-control-allow-methods"]
     assert response.headers["access-control-allow-origin"] == settings.cors_origin
+
+
+# DELETE /suppliers/{id}/flag (specs/2026-12-07-unflag-recall).
+
+
+def delete_flag(client, headers, supplier_id: str):
+    return client.delete(f"/suppliers/{supplier_id}/flag", headers=headers)
+
+
+def status_toy_ids(seeded_engine, finisher_id: str) -> list[int]:
+    with Session(seeded_engine) as session:
+        return list(
+            session.scalars(
+                select(ToyStatus.toy_id).where(ToyStatus.finisher_id == finisher_id)
+            )
+        )
+
+
+def add_status(seeded_engine, toy_code: str, finisher_id: str) -> int:
+    """A status row as PUT /affected-toys/{id}/status will write it."""
+    with Session(seeded_engine) as session:
+        toy = session.scalar(
+            select(Toy.id).where(
+                Toy.toy_code == toy_code, Toy.finisher_id == finisher_id
+            )
+        )
+        session.add(
+            ToyStatus(
+                toy_id=toy,
+                finisher_id=finisher_id,
+                status=RecallStatus.RECALLED,
+                updated_at=datetime.now(UTC),
+                updated_by=f"{finisher_id.lower()}@tract.local",
+            )
+        )
+        session.commit()
+        return toy
+
+
+def test_unflag_removes_the_flag_from_every_read(client, finisher_headers):
+    headers = finisher_headers["FIN-001"]
+    put_flag(client, headers, "SUP-001")
+
+    response = delete_flag(client, headers, "SUP-001")
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert flags(client, headers)["SUP-001"] is None
+    assert client.get("/affected-toys", headers=headers).json() == []
+
+
+def test_unflag_removes_status_only_of_toys_no_longer_affected(
+    client, finisher_headers, seeded_engine
+):
+    headers = finisher_headers["FIN-001"]
+    put_flag(client, headers, "SUP-001")
+    put_flag(client, headers, "SUP-002")
+    toy = add_status(seeded_engine, "TOY-0001", "FIN-001")
+
+    delete_flag(client, headers, "SUP-002")
+    assert status_toy_ids(seeded_engine, "FIN-001") == [toy]
+
+    delete_flag(client, headers, "SUP-001")
+    assert status_toy_ids(seeded_engine, "FIN-001") == []
+
+
+@pytest.mark.parametrize(
+    "supplier_id",
+    [
+        "SUP-004",  # Flagged by FIN-002 only.
+        "SUP-002",  # In FIN-001's chain, not flagged.
+        "SUP-999",  # Unknown.
+    ],
+)
+def test_cannot_unflag_without_own_flag(
+    client, finisher_headers, seeded_engine, supplier_id
+):
+    put_flag(client, finisher_headers["FIN-002"], "SUP-004")
+    toy = add_status(seeded_engine, "TOY-0002", "FIN-002")
+
+    response = delete_flag(client, finisher_headers["FIN-001"], supplier_id)
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Flag not found"}
+    assert flags(client, finisher_headers["FIN-002"])["SUP-004"] is not None
+    assert status_toy_ids(seeded_engine, "FIN-002") == [toy]
+
+
+def test_unflag_requires_a_token(client, finisher_headers):
+    put_flag(client, finisher_headers["FIN-001"], "SUP-001")
+
+    response = client.delete("/suppliers/SUP-001/flag")
+
+    assert response.status_code == 401
+    assert flags(client, finisher_headers["FIN-001"])["SUP-001"] is not None
+
+
+def test_cors_preflight_allows_unflag_delete(client):
+    response = client.options(
+        "/suppliers/SUP-001/flag",
+        headers={
+            "Origin": settings.cors_origin,
+            "Access-Control-Request-Method": "DELETE",
+            "Access-Control-Request-Headers": "Authorization",
+        },
+    )
+
+    assert response.status_code == 200
+    assert "DELETE" in response.headers["access-control-allow-methods"]

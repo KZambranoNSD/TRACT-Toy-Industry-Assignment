@@ -3,6 +3,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
@@ -10,6 +11,7 @@ import {
   flagSupplier,
   getSuppliers,
   NOTE_MAX_LENGTH,
+  unflagSupplier,
   type Supplier,
 } from '../api/client'
 import { formatDate } from '../format'
@@ -103,11 +105,76 @@ function FlagCell({ supplier }: { supplier: Supplier }) {
           {formatDate(flag.flagged_at)} by {flag.flagged_by}
         </span>
         {flag.note && <p className="flag-note">{flag.note}</p>}
+        <UnflagAction supplier={supplier} />
       </div>
     )
   }
   if (!supplier.in_my_chain) return null
   return <FlagAction supplier={supplier} />
+}
+
+/** Every page that shows suppliers or flags picks up a flag change. */
+function invalidateFlagViews(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['suppliers'] }),
+    queryClient.invalidateQueries({ queryKey: ['toy'] }),
+    queryClient.invalidateQueries({ queryKey: ['affected-toys'] }),
+  ])
+}
+
+/** "Unflag" asks inline first: it also clears recall statuses. */
+function UnflagAction({ supplier }: { supplier: Supplier }) {
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const mutation = useMutation({
+    mutationFn: () => unflagSupplier(supplier.supplier_id),
+    onSuccess: () => invalidateFlagViews(queryClient),
+  })
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        aria-label={`Unflag ${supplier.name}`}
+        onClick={() => setOpen(true)}
+      >
+        Unflag
+      </button>
+    )
+  }
+
+  function cancel() {
+    setOpen(false)
+    mutation.reset()
+  }
+
+  return (
+    <div
+      className="flag-form"
+      role="group"
+      aria-label={`Unflag ${supplier.name}`}
+    >
+      <p>
+        Unflag {supplier.name}? Toys no longer affected lose their recall
+        status.
+      </p>
+      <div>
+        <button
+          type="button"
+          onClick={() => mutation.mutate()}
+          disabled={mutation.isPending}
+        >
+          {mutation.isPending ? 'Unflagging…' : 'Confirm'}
+        </button>{' '}
+        <button type="button" onClick={cancel} disabled={mutation.isPending}>
+          Cancel
+        </button>
+      </div>
+      {mutation.error && (
+        <p role="alert">Could not unflag: {mutation.error.message}</p>
+      )}
+    </div>
+  )
 }
 
 /** "Flag" opens an inline note form; Confirm sends it. No browser dialogs. */
@@ -117,13 +184,7 @@ function FlagAction({ supplier }: { supplier: Supplier }) {
   const [note, setNote] = useState('')
   const mutation = useMutation({
     mutationFn: () => flagSupplier(supplier.supplier_id, note),
-    // Every page that shows suppliers picks up the new flag.
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['suppliers'] }),
-        queryClient.invalidateQueries({ queryKey: ['toy'] }),
-        queryClient.invalidateQueries({ queryKey: ['affected-toys'] }),
-      ]),
+    onSuccess: () => invalidateFlagViews(queryClient),
   })
 
   if (!open) {

@@ -42,6 +42,9 @@ const AFFECTED: AffectedToy[] = [
         alternatives: [{ supplier_id: 'SUP-002', name: 'Keyuan Works' }],
       },
     ],
+    status: 'orders_halted',
+    status_updated_at: null,
+    status_updated_by: null,
   },
 ]
 
@@ -135,4 +138,94 @@ test('the Affected toys nav link opens the page', async () => {
   expect(
     await screen.findByRole('heading', { name: 'Affected toys' }),
   ).toBeInTheDocument()
+})
+
+// Recall status (specs/2026-12-07-unflag-recall).
+
+const SAVED = {
+  status: 'recall_in_progress',
+  updated_at: '2026-12-07T12:00:00Z', // Midday UTC: the same date in any zone.
+  updated_by: 'fin-001@tract.local',
+}
+
+/** A fake API whose GET reflects a status once PUT has stored it. */
+function stubStatus(put: () => Response) {
+  let toy: AffectedToy = AFFECTED[0]
+  const fetchMock = stubApi({
+    'GET /auth/me': () => json(ME),
+    'GET /affected-toys': () => json([toy]),
+    'PUT /affected-toys/1/status': () => {
+      const response = put()
+      if (response.ok) {
+        toy = {
+          ...toy,
+          status: 'recall_in_progress',
+          status_updated_at: SAVED.updated_at,
+          status_updated_by: SAVED.updated_by,
+        }
+      }
+      return response
+    },
+  })
+  const puts = () =>
+    fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
+  return { puts }
+}
+
+test('an affected toy with no status set shows Orders halted', async () => {
+  stubStatus(() => json(SAVED))
+  renderApp('/affected-toys')
+
+  const select = await screen.findByRole('combobox', {
+    name: 'Status for Comet Fort',
+  })
+  expect(select).toHaveValue('orders_halted')
+  expect(
+    within(select)
+      .getAllByRole('option')
+      .map((o) => o.textContent),
+  ).toEqual(['Orders halted', 'Recall in progress', 'Recalled'])
+  expect(screen.queryByText(/^Updated /)).not.toBeInTheDocument()
+})
+
+test('changing the status saves it and shows who changed it and when', async () => {
+  const { puts } = stubStatus(() => json(SAVED))
+  renderApp('/affected-toys')
+
+  await userEvent
+    .setup()
+    .selectOptions(
+      await screen.findByRole('combobox', { name: 'Status for Comet Fort' }),
+      'Recall in progress',
+    )
+
+  expect(
+    await screen.findByText('Updated Dec 7, 2026 by fin-001@tract.local'),
+  ).toBeInTheDocument()
+  expect(
+    screen.getByRole('combobox', { name: 'Status for Comet Fort' }),
+  ).toHaveValue('recall_in_progress')
+  expect(puts()).toHaveLength(1)
+  expect(JSON.parse(String(puts()[0][1]?.body))).toEqual({
+    status: 'recall_in_progress',
+  })
+})
+
+test('a status error is shown and the saved status stays', async () => {
+  stubStatus(() => json({ detail: 'Toy not found' }, 404))
+  renderApp('/affected-toys')
+
+  await userEvent
+    .setup()
+    .selectOptions(
+      await screen.findByRole('combobox', { name: 'Status for Comet Fort' }),
+      'Recalled',
+    )
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Could not save the status: Toy not found',
+  )
+  expect(
+    screen.getByRole('combobox', { name: 'Status for Comet Fort' }),
+  ).toHaveValue('orders_halted')
 })

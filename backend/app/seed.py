@@ -300,6 +300,7 @@ TABLES = [
     "toy",
     "bom_line",
     "supplier_flag",
+    "toy_status",
 ]
 
 

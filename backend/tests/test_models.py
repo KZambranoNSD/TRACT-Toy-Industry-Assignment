@@ -12,9 +12,11 @@ from app.models import (
     Finisher,
     Part,
     PartSource,
+    RecallStatus,
     Supplier,
     SupplierFlag,
     Toy,
+    ToyStatus,
     User,
 )
 
@@ -54,6 +56,7 @@ def test_create_all_creates_all_tables(engine):
         "bom_line",
         "user",
         "supplier_flag",
+        "toy_status",
     }
 
 
@@ -176,5 +179,37 @@ def test_note_over_500_characters_rejected(engine):
     with Session(engine) as session:
         add_finisher_and_supplier(session)
         session.add(make_flag(note="x" * 501))
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+
+def make_status(toy_id: int, status: str) -> ToyStatus:
+    return ToyStatus(
+        toy_id=toy_id,
+        finisher_id="FIN-001",
+        status=status,
+        updated_at=datetime.now(UTC),
+        updated_by="fin-001@tract.local",
+    )
+
+
+@pytest.mark.parametrize("status", list(RecallStatus))
+def test_known_toy_status_stored(engine, status):
+    with Session(engine) as session:
+        add_finisher(session)
+        toy = make_toy()
+        session.add(toy)
+        session.flush()
+        session.add(make_status(toy.id, status))
+        session.commit()
+
+
+def test_unknown_toy_status_rejected(engine):
+    with Session(engine) as session:
+        add_finisher(session)
+        toy = make_toy()
+        session.add(toy)
+        session.flush()
+        session.add(make_status(toy.id, "shipped"))
         with pytest.raises(IntegrityError):
             session.commit()
