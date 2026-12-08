@@ -78,38 +78,19 @@ def ids(rows) -> list[str]:
     return [row.supplier.supplier_id for row in rows]
 
 
-def test_default_lists_only_suppliers_in_own_chain(db):
+def test_lists_only_suppliers_in_own_chain(db):
     assert ids(list_suppliers(db, "FIN-001")) == ["SUP-001", "SUP-002"]
     assert ids(list_suppliers(db, "FIN-002")) == ["SUP-001", "SUP-002", "SUP-004"]
 
 
-def test_default_rows_are_all_in_my_chain(db):
-    assert all(row.in_my_chain for row in list_suppliers(db, "FIN-002"))
-
-
-def test_view_all_lists_every_supplier_marked_for_the_caller(db):
-    fin1 = list_suppliers(db, "FIN-001", include_all=True)
-    fin2 = list_suppliers(db, "FIN-002", include_all=True)
-
-    assert {r.supplier.supplier_id: r.in_my_chain for r in fin1} == {
-        "SUP-001": True,
-        "SUP-002": True,
-        "SUP-003": False,
-        "SUP-004": False,
-    }
-    assert {r.supplier.supplier_id: r.in_my_chain for r in fin2} == {
-        "SUP-001": True,
-        "SUP-002": True,
-        "SUP-003": False,
-        "SUP-004": True,
-    }
+def test_never_lists_another_finishers_suppliers(db):
+    """SUP-004 is used only by FIN-002's toys; listing it for FIN-001 would
+    reveal FIN-002's supplier (specs/2026-12-08-remove-show-all)."""
+    assert "SUP-004" not in ids(list_suppliers(db, "FIN-001"))
 
 
 def test_unknown_finisher_has_empty_chain(db):
     assert list_suppliers(db, "FIN-999") == []
-    rows = list_suppliers(db, "FIN-999", include_all=True)
-    assert len(rows) == 4
-    assert not any(row.in_my_chain for row in rows)
 
 
 def test_get_supplier_finds_own_chain_supplier(db):
@@ -180,8 +161,8 @@ def test_list_suppliers_rows_carry_the_callers_flag(db):
     rows = {r.supplier.supplier_id: r.flag for r in list_suppliers(db, "FIN-002")}
     assert rows["SUP-004"] is not None
     assert rows["SUP-001"] is None
-    # View all keeps unflagged suppliers outside the chain.
-    assert len(list_suppliers(db, "FIN-002", include_all=True)) == 4
+    # Unflagged suppliers in the chain stay listed.
+    assert len(list_suppliers(db, "FIN-002")) == 3
 
 
 def trace(db: Session, finisher_id: str) -> dict[str, list[tuple]]:

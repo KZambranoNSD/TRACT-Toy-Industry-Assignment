@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -41,7 +41,6 @@ class SupplierOut(BaseModel):
     supplier_id: str
     name: str
     hq_country: str
-    in_my_chain: bool  # Only ever about the caller's own toys.
     flag: FlagOut | None  # Only ever the caller's own flag.
 
 
@@ -49,24 +48,17 @@ class SupplierOut(BaseModel):
 def get_suppliers(
     finisher_id: CurrentFinisherId,
     session: Annotated[Session, Depends(get_session)],
-    include_all: Annotated[
-        bool,
-        Query(
-            alias="all",
-            description="View all: include suppliers outside your toys' chain.",
-        ),
-    ] = False,
 ) -> list[SupplierOut]:
-    """Suppliers in the caller's chain; with all=true, every supplier."""
+    """The suppliers the caller's toys use, never others (they would reveal
+    another Finisher's suppliers)."""
     return [
         SupplierOut(
             supplier_id=row.supplier.supplier_id,
             name=row.supplier.name,
             hq_country=row.supplier.hq_country,
-            in_my_chain=row.in_my_chain,
             flag=flag_out(row.flag),
         )
-        for row in list_suppliers(session, finisher_id, include_all=include_all)
+        for row in list_suppliers(session, finisher_id)
     ]
 
 
