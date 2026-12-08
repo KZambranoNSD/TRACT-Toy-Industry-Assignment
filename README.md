@@ -93,18 +93,16 @@ From a fresh clone to a logged-in browser in five steps. You need two terminals:
 
 - [uv](https://docs.astral.sh/uv/): installs Python 3.12+ and the backend dependencies itself.
 - Node 22, the version in `frontend/.nvmrc`. With [nvm](https://github.com/nvm-sh/nvm), `nvm install` inside `frontend/` gets it.
-- `toy_data.zip`, the assignment's data (not in the repo).
 - Optional: [jq](https://jqlang.org/), for the `curl` examples.
 
-### 1. Clone and add the data
+### 1. Clone
 
 ```bash
 git clone https://github.com/KZambranoNSD/TRACT-Toy-Industry-Assignment.git
 cd TRACT-Toy-Industry-Assignment
-unzip /path/to/toy_data.zip -d data -x '__MACOSX/*'
 ```
 
-`data/` now holds six CSVs (`toys.csv`, `parts.csv`, ...). It is gitignored: the data is never committed.
+The data comes with the repo: `data/` holds the six CSVs from TRACT's `toy_data.zip` (`toys.csv`, `parts.csv`, ...), exactly as delivered. The seed cleans them on import; the files themselves are never edited.
 
 ### 2. Install and seed the backend
 
@@ -237,7 +235,7 @@ From the repo root:
 (cd frontend && npm test -- --run && npm run lint && npm run format:check && npm run build)
 ```
 
-The backend tests use small fixture CSVs in `backend/tests/fixtures/`; a few also check the real data and are skipped when `data/` is missing.
+The backend tests use small fixture CSVs in `backend/tests/fixtures/`; a few also check the real data in `data/`.
 
 ## Architecture and Decisions
 
