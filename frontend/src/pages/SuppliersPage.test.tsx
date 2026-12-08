@@ -429,3 +429,159 @@ test('after unflagging, the Affected toys page drops the toy without a reload', 
 
   expect(await screen.findByText(/No toys are affected/)).toBeInTheDocument()
 })
+
+// Search and Flagged only (specs/2026-12-08-search-filter-polish).
+
+const FLAGGED_MINE = {
+  supplier_id: 'SUP-002',
+  name: 'Aequs Works',
+  hq_country: 'India',
+  in_my_chain: true,
+  flag: {
+    flagged_at: '2026-12-08T12:00:00Z',
+    flagged_by: 'fin-001@tract.local',
+    note: null,
+  },
+}
+const FLAGGED_OTHER = {
+  ...OTHER,
+  supplier_id: 'SUP-005',
+  name: 'Delta Moulding',
+  hq_country: 'India',
+  flag: FLAGGED_MINE.flag,
+}
+
+function stubSearchable() {
+  return stubApi({
+    'GET /auth/me': () => json(ME),
+    'GET /suppliers?all=false': () => json([...MINE, FLAGGED_MINE]),
+    'GET /suppliers?all=true': () =>
+      json([...MINE, FLAGGED_MINE, OTHER, FLAGGED_OTHER]),
+  })
+}
+
+function ids(table: HTMLElement): string[] {
+  return within(table)
+    .getAllByRole('row')
+    .slice(1) // Skip the header.
+    .map((row) => within(row).getAllByRole('cell')[0].textContent ?? '')
+}
+
+async function search(text: string) {
+  const user = userEvent.setup()
+  await user.type(
+    await screen.findByRole('searchbox', { name: 'Search suppliers' }),
+    text,
+  )
+  return user
+}
+
+test('search matches a supplier ID ignoring case', async () => {
+  stubSearchable()
+  renderApp('/suppliers')
+  await search('sup-002')
+
+  expect(ids(screen.getByRole('table', { name: '1 of 2 suppliers' }))).toEqual([
+    'SUP-002',
+  ])
+})
+
+test('search matches a name ignoring surrounding spaces', async () => {
+  stubSearchable()
+  renderApp('/suppliers')
+  await search('  orient ')
+
+  expect(ids(screen.getByRole('table', { name: '1 of 2 suppliers' }))).toEqual([
+    'SUP-001',
+  ])
+})
+
+test('search matches a country', async () => {
+  stubSearchable()
+  renderApp('/suppliers')
+  await search('POLAND')
+
+  expect(ids(screen.getByRole('table', { name: '1 of 2 suppliers' }))).toEqual([
+    'SUP-001',
+  ])
+})
+
+test('no match shows No matches instead of a table', async () => {
+  stubSearchable()
+  renderApp('/suppliers')
+  await search('zzz')
+
+  expect(screen.getByText('No matches.')).toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+})
+
+test('Flagged only shows just the flagged suppliers in your toys', async () => {
+  stubSearchable()
+  renderApp('/suppliers')
+  await screen.findByRole('table', { name: '2 suppliers' })
+
+  await userEvent
+    .setup()
+    .click(screen.getByRole('checkbox', { name: 'Flagged only' }))
+
+  expect(ids(screen.getByRole('table', { name: '1 of 2 suppliers' }))).toEqual([
+    'SUP-002',
+  ])
+})
+
+test('Flagged only with Show all includes flagged suppliers outside your toys', async () => {
+  stubSearchable()
+  renderApp('/suppliers')
+  await screen.findByRole('table', { name: '2 suppliers' })
+  const user = userEvent.setup()
+
+  await user.click(screen.getByRole('checkbox', { name: 'Flagged only' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Show all suppliers' }))
+
+  expect(
+    ids(await screen.findByRole('table', { name: '2 of 4 suppliers' })),
+  ).toEqual(['SUP-002', 'SUP-005'])
+})
+
+test('search and Flagged only combine', async () => {
+  stubSearchable()
+  renderApp('/suppliers?all=1&flagged=1')
+  await screen.findByRole('table', { name: '2 of 4 suppliers' })
+
+  await search('delta')
+
+  expect(ids(screen.getByRole('table', { name: '1 of 4 suppliers' }))).toEqual([
+    'SUP-005',
+  ])
+})
+
+test('all three filters in the URL are applied on load', async () => {
+  stubSearchable()
+  renderApp('/suppliers?q=india&flagged=1&all=1')
+
+  expect(
+    ids(await screen.findByRole('table', { name: '2 of 4 suppliers' })),
+  ).toEqual(['SUP-002', 'SUP-005'])
+  expect(
+    screen.getByRole('searchbox', { name: 'Search suppliers' }),
+  ).toHaveValue('india')
+  expect(screen.getByRole('checkbox', { name: 'Flagged only' })).toBeChecked()
+  expect(
+    screen.getByRole('checkbox', { name: 'Show all suppliers' }),
+  ).toBeChecked()
+})
+
+test('clearing the filters shows your suppliers again', async () => {
+  stubSearchable()
+  renderApp('/suppliers?q=aequs&flagged=1&all=1')
+  await screen.findByRole('table', { name: '1 of 4 suppliers' })
+  const user = userEvent.setup()
+
+  await user.clear(screen.getByRole('searchbox', { name: 'Search suppliers' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Flagged only' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Show all suppliers' }))
+
+  expect(
+    ids(await screen.findByRole('table', { name: '2 suppliers' })),
+  ).toEqual(['SUP-001', 'SUP-002'])
+})
